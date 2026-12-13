@@ -343,17 +343,23 @@ def get_settings() -> Settings:
     match settings_dict["STORAGE_PROVIDER"]:
         case "local":
             settings_dict["STORAGE_PATH"] = config["storage"]["storage_path"]
-        case "aws-s3" if all(key in os.environ for key in ["AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY"]):
+        case "aws-s3":
+            # Only the legacy key pair needs explicit arguments. Let boto3
+            # discover and refresh instance/task credentials for role deployments.
+            access_key = os.getenv("AWS_ACCESS_KEY") or None
+            secret_key = os.getenv("AWS_SECRET_ACCESS_KEY") or None
+            if access_key and not secret_key:
+                raise ValueError("AWS_SECRET_ACCESS_KEY is required with AWS_ACCESS_KEY")
+            if not access_key and secret_key and not os.getenv("AWS_ACCESS_KEY_ID"):
+                raise ValueError("AWS_SECRET_ACCESS_KEY requires an AWS access key")
             settings_dict.update(
                 {
                     "AWS_REGION": config["storage"]["region"],
                     "S3_BUCKET": config["storage"]["bucket_name"],
-                    "AWS_ACCESS_KEY": os.environ["AWS_ACCESS_KEY"],
-                    "AWS_SECRET_ACCESS_KEY": os.environ["AWS_SECRET_ACCESS_KEY"],
+                    "AWS_ACCESS_KEY": access_key,
+                    "AWS_SECRET_ACCESS_KEY": secret_key if access_key else None,
                 }
             )
-        case "aws-s3":
-            raise ValueError(em.format(missing_value="AWS credentials", field="storage.provider", value="aws-s3"))
         case _:
             raise ValueError(f"Unknown storage provider selected: '{settings_dict['STORAGE_PROVIDER']}'")
 

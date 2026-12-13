@@ -118,6 +118,8 @@ s3_upload_concurrency = 16
 # cache_path = "./storage/cache"
 
 # [storage]
+# For an EC2 instance profile or ECS task role, leave the legacy AWS_ACCESS_KEY
+# and AWS_SECRET_ACCESS_KEY unset. Pre-provision the storage and vector buckets.
 # provider = "aws-s3"
 # region = "us-east-2"
 # bucket_name = "morphik-s3-storage"

@@ -425,8 +425,6 @@ class FastMultiVectorStore(BaseVectorStore):
         settings = get_settings()
         match provider:
             case "aws-s3":
-                if not settings.AWS_ACCESS_KEY or not settings.AWS_SECRET_ACCESS_KEY:
-                    raise ValueError("AWS credentials are required for S3 storage provider.")
                 return S3Storage(
                     aws_access_key=settings.AWS_ACCESS_KEY,
                     aws_secret_key=settings.AWS_SECRET_ACCESS_KEY,
