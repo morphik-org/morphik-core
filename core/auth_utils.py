@@ -1,3 +1,4 @@
+import secrets
 from logging import getLogger
 from typing import Any, Optional
 
@@ -90,11 +91,16 @@ async def ensure_app_is_active(
     app_id: Optional[str],
     token_version: Optional[Any] = None,
     redis_pool: Optional[Any] = None,
+    *,
+    registered_token: Optional[str] = None,
 ) -> None:
     """Ensure the app_id still exists; reject tokens for deleted apps."""
     if settings.bypass_auth_mode or not app_id:
         return
 
+    # A cached version cannot establish that this is the exact registered token.
+    if registered_token is not None:
+        redis_pool = None
     normalized_version = _normalize_token_version(token_version)
 
     if redis_pool is not None:
@@ -134,12 +140,37 @@ async def ensure_app_is_active(
         await mark_app_revoked(app_id, redis_pool)
         raise HTTPException(status_code=401, detail="Invalid or revoked token")
 
+    if registered_token is not None:
+        uri = app_record.get("uri") or ""
+        credentials, separator, host = uri.rpartition("@")
+        name, colon, token = credentials.rpartition(":")
+        if not (
+            name.startswith("morphik://")
+            and separator
+            and host
+            and colon
+            and secrets.compare_digest(token.encode(), registered_token.encode())
+        ):
+            raise HTTPException(status_code=401, detail="Invalid or revoked token")
     app_version = app_record.get("token_version", 0) or 0
     if normalized_version != app_version:
         await mark_app_active(app_id, app_version, redis_pool)
         raise HTTPException(status_code=401, detail="Invalid or revoked token")
 
     await mark_app_active(app_id, app_version, redis_pool)
+
+
+def _validate_admin_secret(admin_secret: Optional[str]) -> bool:
+    """Return True if the provided admin secret is valid, otherwise raise."""
+    if not admin_secret:
+        if settings.MORPHIK_MANAGED_AUTH:
+            raise HTTPException(status_code=403, detail="Administrative authorization required")
+        return False
+    if not settings.ADMIN_SERVICE_SECRET:
+        raise HTTPException(status_code=403, detail="Admin secret authentication is not configured")
+    if not secrets.compare_digest(admin_secret, settings.ADMIN_SERVICE_SECRET):
+        raise HTTPException(status_code=403, detail="Invalid admin secret")
+    return True
 
 
 async def verify_token(
@@ -178,11 +209,18 @@ async def verify_token(
 
     token = authorization[7:]  # Strip "Bearer " prefix
 
+    def decode(key: str) -> dict:
+        return jwt.decode(token, key, algorithms=[settings.JWT_ALGORITHM], options={"require": ["exp"]})
+
+    legacy = False
     try:
-        # "require" rejects tokens without an expiry; jwt.decode already rejects expired ones.
-        payload = jwt.decode(
-            token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM], options={"require": ["exp"]}
-        )
+        try:
+            payload = decode(settings.JWT_SECRET_KEY)
+        except jwt.InvalidSignatureError:
+            if not settings.MORPHIK_MANAGED_AUTH or not settings.LEGACY_APP_JWT_SECRET_KEY:
+                raise
+            payload = decode(settings.LEGACY_APP_JWT_SECRET_KEY)
+            legacy = True
     except jwt.InvalidTokenError as exc:
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -197,7 +235,12 @@ async def verify_token(
         # would be enough to act as any user.
         raise HTTPException(status_code=401, detail="Token is missing app_id")
     token_version = payload.get("token_version")
-    await ensure_app_is_active(app_id, token_version=token_version, redis_pool=_get_redis_pool(request))
+    if legacy:
+        if not isinstance(app_id, str) or not app_id:
+            raise HTTPException(status_code=401, detail="App token required")
+        await ensure_app_is_active(app_id, token_version=token_version, registered_token=token)
+    else:
+        await ensure_app_is_active(app_id, token_version=token_version, redis_pool=_get_redis_pool(request))
 
     ctx = AuthContext(
         user_id=user_id,
