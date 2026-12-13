@@ -34,8 +34,8 @@ class S3Storage(BaseStorage):
     # TODO: Remove hardcoded values.
     def __init__(
         self,
-        aws_access_key: str,
-        aws_secret_key: str,
+        aws_access_key: Optional[str] = None,
+        aws_secret_key: Optional[str] = None,
         region_name: str = "us-east-2",
         default_bucket: str = "morphik-storage",
         upload_concurrency: int = 16,
@@ -43,13 +43,12 @@ class S3Storage(BaseStorage):
         self.default_bucket = default_bucket
         # Increase the underlying urllib3 connection-pool size to better support high concurrency
         boto_cfg = Config(max_pool_connections=64, retries={"max_attempts": 3, "mode": "standard"})
-        self.s3_client = boto3.client(
-            "s3",
-            aws_access_key_id=aws_access_key,
-            aws_secret_access_key=aws_secret_key,
-            region_name=region_name,
-            config=boto_cfg,
-        )
+        if bool(aws_access_key) != bool(aws_secret_key):
+            raise ValueError("Supply both AWS credentials or use the SDK credential chain")
+        credentials = {}
+        if aws_access_key and aws_secret_key:
+            credentials = {"aws_access_key_id": aws_access_key, "aws_secret_access_key": aws_secret_key}
+        self.s3_client = boto3.client("s3", region_name=region_name, config=boto_cfg, **credentials)
         # Cap concurrent uploads to avoid overwhelming the pool/S3 while still allowing parallelism.
         self._upload_semaphore = asyncio.Semaphore(max(1, upload_concurrency))
         # Buckets verified to exist this process — buckets don't vanish mid-run,
