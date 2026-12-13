@@ -64,6 +64,8 @@ class Settings(BaseSettings):
     REQUIRE_APP_ID_IN_TOKEN: bool = False
     dev_user_id: str = "dev_user"
     ADMIN_SERVICE_SECRET: Optional[str] = None
+    MORPHIK_MANAGED_AUTH: Optional[Literal["hosted", "dedicated"]] = None
+    LEGACY_APP_JWT_SECRET_KEY: Optional[str] = None
     APP_AUTH_ACTIVE_TTL_SECONDS: int = 600
     APP_AUTH_REVOKED_TTL_SECONDS: int = 86400
 
@@ -228,7 +230,7 @@ def get_settings() -> Settings:
     )
 
     # Only require JWT_SECRET_KEY in non-dev mode
-    if not settings_dict["bypass_auth_mode"] and "JWT_SECRET_KEY" not in os.environ:
+    if not settings_dict["bypass_auth_mode"] and not os.environ.get("JWT_SECRET_KEY", "").strip():
         raise ValueError("JWT_SECRET_KEY is required when bypass_auth_mode is disabled")
 
     # Load registered models if available
@@ -490,4 +492,20 @@ def get_settings() -> Settings:
                 )
             settings_dict["TURBOPUFFER_API_KEY"] = os.environ["TURBOPUFFER_API_KEY"]
 
-    return Settings(**settings_dict)
+    settings = Settings(**settings_dict)
+    _validate_managed_auth(settings)
+    return settings
+
+
+def _validate_managed_auth(settings: Settings) -> None:
+    previous = settings.LEGACY_APP_JWT_SECRET_KEY
+    if not settings.MORPHIK_MANAGED_AUTH:
+        if previous:
+            raise ValueError("A prior signing key requires managed authentication")
+        return
+    if settings.bypass_auth_mode or settings.LOCAL_URI_PASSWORD or settings.JWT_ALGORITHM != "HS256":
+        raise ValueError("Managed authentication requires HS256 without local issuance or bypass")
+    keys = [settings.JWT_SECRET_KEY, settings.ADMIN_SERVICE_SECRET or "", settings.SESSION_SECRET_KEY]
+    if any(len(k.strip().encode()) < 32 for k in keys) or len(set(keys)) != len(keys) or previous in keys:
+        raise ValueError("Use separate fresh signing, session and admin keys of at least 32 bytes")
+    settings.REQUIRE_APP_ID_IN_TOKEN = True

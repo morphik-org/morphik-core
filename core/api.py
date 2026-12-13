@@ -19,6 +19,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from core.app_factory import lifespan
 from core.auth_utils import (
+    _validate_admin_secret,
     clear_app_active_cache,
     ensure_app_is_active,
     mark_app_active,
@@ -219,17 +220,6 @@ if settings.MODE == "cloud":
     )
 else:
     app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_SECRET_KEY)
-
-
-def _validate_admin_secret(admin_secret: Optional[str]) -> bool:
-    """Return True if the provided admin secret is valid, otherwise raise."""
-    if not admin_secret:
-        return False
-    if not settings.ADMIN_SERVICE_SECRET:
-        raise HTTPException(status_code=403, detail="Admin secret authentication is not configured")
-    if not secrets.compare_digest(admin_secret, settings.ADMIN_SERVICE_SECRET):
-        raise HTTPException(status_code=403, detail="Invalid admin secret")
-    return True
 
 
 @app.get("/models", response_model=ModelsResponse)
@@ -1174,7 +1164,8 @@ async def generate_cloud_uri(
             expiry_days,
             org_id=inherited_org_id if is_user_token_flow else request.org_id,
             created_by_user_id=inherited_created_by if is_user_token_flow else request.created_by_user_id,
-            is_admin_call=is_admin_call,
+            # Hosted management uses server authentication but still enforces customer plan limits.
+            is_admin_call=is_admin_call and settings.MORPHIK_MANAGED_AUTH != "hosted",
         )
 
         if not uri:
@@ -1320,7 +1311,7 @@ async def list_cloud_apps(
             name_filter=parsed_app_name_filter,
             limit=limit,
             offset=offset,
-            strict_org_scope=not is_admin_call,
+            strict_org_scope=bool(settings.MORPHIK_MANAGED_AUTH) or not is_admin_call,
         )
         return {"apps": apps, "count": len(apps)}
     except InvalidMetadataFilterError as exc:
@@ -1340,6 +1331,7 @@ async def list_cloud_apps(
 @app.delete("/apps")
 async def delete_cloud_app(
     app_name: str = Query(..., description="Name of the application to delete"),
+    target_app_id: Optional[str] = Query(None, alias="app_id"),
     authorization: Optional[str] = Header(default=None),
     admin_secret: Optional[str] = Header(default=None, alias="X-Morphik-Admin-Secret"),
     redis_pool: Optional[arq.ArqRedis] = Depends(get_optional_redis_pool),
@@ -1394,8 +1386,11 @@ async def delete_cloud_app(
     # 1) Resolve app_id from apps table ----------------------------------
     async with document_service.db.async_session() as session:
         if is_admin_call:
-            # Admin call: look up by name only
             stmt = select(AppModel).where(AppModel.name == app_name)
+            if settings.MORPHIK_MANAGED_AUTH:
+                if not target_app_id:
+                    raise HTTPException(status_code=400, detail="app_id required")
+                stmt = stmt.where(AppModel.app_id == target_app_id)
         else:
             # App-scoped token call: look up by app_id only
             stmt = select(AppModel).where(AppModel.app_id == token_app_id)

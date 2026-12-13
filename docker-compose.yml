@@ -24,7 +24,7 @@ services:
       # Note: Update this port mapping to match the port in morphik.toml
       - "8000:8000"
     environment:
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-your-secret-key-here}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       - POSTGRES_URI=postgresql+asyncpg://morphik:morphik@postgres:5432/morphik
       - PGPASSWORD=morphik
       - LOG_LEVEL=DEBUG
@@ -57,7 +57,7 @@ services:
       dockerfile: dockerfile
     command: arq core.workers.ingestion_worker.WorkerSettings
     environment:
-      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-your-secret-key-here}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       - POSTGRES_URI=postgresql+asyncpg://morphik:morphik@postgres:5432/morphik
       - PGPASSWORD=morphik
       - LOG_LEVEL=DEBUG
