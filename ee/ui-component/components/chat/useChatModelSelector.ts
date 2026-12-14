@@ -1,3 +1,4 @@
+import { lemonadePreferences, publicModelConfig } from "@/lib/provider-settings";
 import { useState, useEffect, useCallback } from "react";
 import type { QueryOptions } from "@/components/types";
 import {
@@ -81,78 +82,36 @@ export const useChatModelSelector = ({
         config: model.config,
       }));
 
+      const headers: HeadersInit = authToken ? { Authorization: `Bearer ${authToken}` } : {};
       try {
-        if (authToken) {
-          const resp = await fetch(`${apiBaseUrl}/models/custom`, {
-            headers: { Authorization: `Bearer ${authToken}` },
-          });
-          if (resp.ok) {
-            const customModelsList = await resp.json();
-            const customTransformed = customModelsList.map(
-              (m: { id: string; name: string; provider: string; config?: Record<string, unknown> }) => ({
-                id: `custom_${m.id}`,
-                name: m.name,
-                provider: m.provider,
-                description: `Custom ${m.provider} model`,
-                config: m.config,
-              })
-            );
-            allModels.push(...customTransformed);
-          }
-        } else {
-          const savedModels = localStorage.getItem("morphik_custom_models");
-          if (savedModels) {
-            try {
-              const parsed = JSON.parse(savedModels);
-              const customTransformed = parsed.map(
-                (m: { id: string; name: string; provider: string; config?: Record<string, unknown> }) => ({
-                  id: `custom_${m.id}`,
-                  name: m.name,
-                  provider: m.provider,
-                  description: `Custom ${m.provider} model`,
-                  config: m.config,
-                })
-              );
-              allModels.push(...customTransformed);
-            } catch (err) {
-              console.error("Failed to parse custom models:", err);
-            }
-          }
+        const resp = await fetch(`${apiBaseUrl}/models/custom`, { headers, cache: "no-store" });
+        if (resp.ok) {
+          const models: { id: string; name: string; provider: string; config?: Record<string, unknown> }[] =
+            await resp.json();
+          allModels.push(
+            ...models.map(m => ({
+              id: `custom_${m.id}`,
+              name: m.name,
+              provider: m.provider,
+              description: `Custom ${m.provider} model`,
+              config: publicModelConfig(m.config),
+            }))
+          );
         }
-      } catch (err) {
-        console.error("Failed to load custom models:", err);
+      } catch {
+        console.warn("Could not load custom models");
       }
 
       const configured: Record<string, boolean> = {};
       try {
-        if (authToken) {
-          const resp = await fetch(`${apiBaseUrl}/api-keys`, {
-            headers: { Authorization: `Bearer ${authToken}` },
-          });
-          if (resp.ok) {
-            const apiKeys = await resp.json();
-            for (const [prov, data] of Object.entries(apiKeys)) {
-              const d = data as { configured?: boolean };
-              configured[prov] = Boolean(d?.configured);
-            }
-          }
-        } else if (typeof window !== "undefined") {
-          const saved = localStorage.getItem("morphik_api_keys");
-          if (saved) {
-            try {
-              const localCfg = JSON.parse(saved) as Record<string, { apiKey?: string }>;
-              for (const [prov, val] of Object.entries(localCfg)) {
-                configured[prov] = Boolean(val?.apiKey);
-              }
-            } catch (e) {
-              console.error("Failed to parse local API keys:", e);
-            }
-          }
+        const resp = await fetch(`${apiBaseUrl}/api-keys`, { headers, cache: "no-store" });
+        if (resp.ok) {
+          const providers: Record<string, { configured?: boolean }> = await resp.json();
+          for (const [provider, data] of Object.entries(providers)) configured[provider] = data.configured === true;
         }
-      } catch (e) {
-        console.error("Failed to load API key configuration:", e);
+      } catch {
+        console.warn("Could not load provider settings");
       }
-
       const lemonadeInfo = inferLemonadeConnectionInfo(allModels);
       if (lemonadeInfo) {
         const normalizeKey = (value: string | undefined) => {
@@ -250,20 +209,16 @@ export const useChatModelSelector = ({
             }
 
             break;
-          } catch (err) {
-            console.error(`Failed to load Lemonade models from ${base}`, err);
+          } catch {
+            console.warn("Could not load Lemonade models");
           }
         }
       }
 
-      const doesProviderRequireKey = (prov: string) => {
-        const requires = ["openai", "anthropic", "google", "groq", "deepseek", "together", "azure"];
-        return requires.includes(prov);
-      };
-
       const withEnabled = allModels.map(m => ({
         ...m,
-        enabled: !doesProviderRequireKey(m.provider) || configured[m.provider] === true,
+        enabled:
+          typeof m.config?.registered_model === "string" || !requiresKey(m.provider) || configured[m.provider] === true,
       }));
 
       if (!cancelled) {
@@ -288,18 +243,7 @@ export const useChatModelSelector = ({
         return;
       }
 
-      const apiKeysRaw = typeof window !== "undefined" ? localStorage.getItem("morphik_api_keys") : null;
-      let parsedApiKeys: Record<string, unknown> | null = null;
-      if (apiKeysRaw) {
-        try {
-          parsedApiKeys = JSON.parse(apiKeysRaw) as Record<string, unknown>;
-        } catch (err) {
-          console.error("Failed to parse API key configuration:", err);
-        }
-      }
-
-      const lemonadeSettings = asRecord(fromRecord(parsedApiKeys, "lemonade"));
-
+      const lemonadeSettings = lemonadePreferences() ?? null;
       const applyLemonadeOverrides = (configRecord: Record<string, unknown>) => {
         const metadata = asRecord(fromRecord(configRecord, "lemonade_metadata"));
         const apiBases = asRecord(metadata ? fromRecord(metadata, "api_bases") : undefined);
@@ -340,89 +284,22 @@ export const useChatModelSelector = ({
         delete configRecord["lemonade_metadata"];
       };
 
-      if (modelId.startsWith("custom_")) {
-        const savedModels = typeof window !== "undefined" ? localStorage.getItem("morphik_custom_models") : null;
-        if (savedModels) {
-          try {
-            const customModels = JSON.parse(savedModels);
-            const customModel = customModels.find((m: { id: string }) => `custom_${m.id}` === modelId);
-
-            if (customModel) {
-              const llmConfig: Record<string, unknown> = {
-                ...(customModel.config as Record<string, unknown>),
-              };
-
-              if (customModel.provider === "lemonade") {
-                applyLemonadeOverrides(llmConfig);
-              }
-
-              safeUpdateOption("llm_config", llmConfig);
-              return;
-            }
-          } catch (err) {
-            console.error("Failed to parse custom models:", err);
-          }
-        }
-
-        const fallbackModel = availableModels.find(model => model.id === modelId);
-        if (fallbackModel?.config) {
-          const fallbackConfig = { ...(fallbackModel.config as Record<string, unknown>) };
-          if (fallbackModel.provider === "lemonade") {
-            applyLemonadeOverrides(fallbackConfig);
-          }
-          safeUpdateOption("llm_config", fallbackConfig);
-          return;
-        }
-      }
-
-      const existingModel = availableModels.find(model => model.id === modelId);
-      if (existingModel?.config) {
-        const config = { ...(existingModel.config as Record<string, unknown>) };
-        if (existingModel.provider === "lemonade") {
-          applyLemonadeOverrides(config);
-        }
+      const selected = availableModels.find(model => model.id === modelId);
+      if (typeof selected?.config?.registered_model === "string" && !modelId.startsWith("custom_")) {
+        safeUpdateOption("llm_config", { registered_model: selected.config.registered_model });
+      } else if (selected?.provider === "lemonade" && selected.config) {
+        const config = { ...selected.config };
+        applyLemonadeOverrides(config);
         safeUpdateOption("llm_config", config);
-        return;
-      }
-
-      if (parsedApiKeys) {
-        const providerConfig = parsedApiKeys as Record<string, { apiKey?: string; baseUrl?: string }>;
-        const modelConfig: Record<string, unknown> = { model: modelId };
-
-        if (modelId.startsWith("gpt")) {
-          const openai = providerConfig.openai;
-          if (openai?.apiKey) {
-            modelConfig.api_key = openai.apiKey;
-            if (openai.baseUrl) {
-              modelConfig.base_url = openai.baseUrl;
-            }
-          }
-        } else if (modelId.startsWith("claude")) {
-          const anthropic = providerConfig.anthropic;
-          if (anthropic?.apiKey) {
-            modelConfig.api_key = anthropic.apiKey;
-            if (anthropic.baseUrl) {
-              modelConfig.base_url = anthropic.baseUrl;
-            }
-          }
-        } else if (modelId.startsWith("gemini/")) {
-          const google = providerConfig.google;
-          if (google?.apiKey) {
-            modelConfig.api_key = google.apiKey;
-          }
-        } else if (modelId.startsWith("groq/")) {
-          const groq = providerConfig.groq;
-          if (groq?.apiKey) {
-            modelConfig.api_key = groq.apiKey;
-          }
-        } else if (modelId.startsWith("deepseek/")) {
-          const deepseek = providerConfig.deepseek;
-          if (deepseek?.apiKey) {
-            modelConfig.api_key = deepseek.apiKey;
-          }
-        }
-
-        safeUpdateOption("llm_config", modelConfig);
+      } else if (modelId.startsWith("custom_")) {
+        safeUpdateOption("llm_config", { saved_model_id: modelId.slice("custom_".length) });
+      } else if (selected?.config) {
+        safeUpdateOption("llm_config", selected.config);
+      } else if (selected) {
+        safeUpdateOption(
+          "llm_config",
+          requiresKey(selected.provider) ? { model: modelId, saved_provider: selected.provider } : { model: modelId }
+        );
       }
     },
     [availableModels, safeUpdateOption]
@@ -436,3 +313,7 @@ export const useChatModelSelector = ({
     handleModelChange,
   };
 };
+
+function requiresKey(provider: string) {
+  return ["openai", "anthropic", "google", "groq", "deepseek", "together", "azure"].includes(provider);
+}

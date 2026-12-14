@@ -99,9 +99,8 @@ export async function initiateConnectorAuth(
       window.location.href = data.authorization_url;
       return data as OAuthAuthResponse;
     }
-  } catch (err) {
-    console.error("Error initiating connector auth:", err);
-    throw err;
+  } catch {
+    throw new Error("Could not initiate connector authentication");
   }
 }
 

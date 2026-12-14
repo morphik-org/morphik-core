@@ -1,3 +1,4 @@
+import { publicModelConfig } from "@/lib/provider-settings";
 import { useState, useEffect, useCallback } from "react";
 
 interface Model {
@@ -69,7 +70,7 @@ export function useModels(apiBaseUrl: string, authToken: string | null) {
           // Direct models format
           transformedModels = data.models.map(model => ({
             ...model,
-            config: model.config,
+            config: model.config ? publicModelConfig(model.config) : undefined,
             model: model.model,
             modelKey: model.modelKey,
           }));
@@ -80,7 +81,7 @@ export function useModels(apiBaseUrl: string, authToken: string | null) {
             name: model.id.replace(/_/g, " ").replace(/\b\w/g, (l: string) => l.toUpperCase()),
             provider: model.provider,
             description: `Model: ${model.model}`,
-            config: model.config,
+            config: model.config ? publicModelConfig(model.config) : undefined,
             model: model.model,
             modelKey: model.id,
           }));

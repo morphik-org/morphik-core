@@ -181,22 +181,13 @@ async def get_auth_status_for_connector(
         connector = await connector_service.get_connector(connector_type)
         status = await connector.get_auth_status()
         return status
-    except ValueError as e:
-        # Handle cases where the connector type is unsupported or other init errors
-        logger.warning(
-            f"Value error getting auth status for {connector_type} for user {connector_service.user_identifier}: {e}"
-        )
-        raise HTTPException(status_code=404, detail=str(e))
-    except ConnectionError as e:
-        # Handle cases where the connector itself has issues connecting (e.g. to external service if checked early)
-        logger.error(f"Connection error for {connector_type} for user {connector_service.user_identifier}: {e}")
-        raise HTTPException(status_code=503, detail=f"Connector service unavailable: {str(e)}")
-    except Exception as e:
-        logger.exception(
-            f"Unexpected error getting auth status for {connector_type} "
-            f"for user {connector_service.user_identifier}: {e}"
-        )
-        raise HTTPException(status_code=500, detail="An internal server error occurred.")
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Connector unavailable") from None
+    except ConnectionError:
+        raise HTTPException(status_code=503, detail="Connector service unavailable") from None
+    except Exception as exc:
+        logger.error("Error checking connector status (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not check connector status") from None
 
 
 @router.get("/{connector_type}/auth/initiate_url", response_model=AuthInitiateResponse)
@@ -252,15 +243,13 @@ async def get_initiate_auth_url(
         return OAuthAuthResponse(authorization_url=authorization_url)
 
     except ValueError as ve:
-        logger.warning("Auth URL preparation for '%s' failed: %s", connector_type, ve)
-        if "Unsupported connector type" in str(ve):
-            raise HTTPException(status_code=404, detail=str(ve))
-        raise HTTPException(status_code=500, detail=str(ve))
+        status = 404 if "Unsupported connector type" in str(ve) else 500
+        raise HTTPException(status_code=status, detail="Could not prepare authorization") from None
     except NotImplementedError:
-        raise HTTPException(status_code=501, detail=f"Connector '{connector_type}' not fully implemented.")
+        raise HTTPException(status_code=501, detail="Connector not implemented") from None
     except Exception as exc:
-        logger.exception("Error preparing auth URL for '%s': %s", connector_type, exc)
-        raise HTTPException(status_code=500, detail="Internal server error preparing authentication URL.")
+        logger.error("Error preparing authorization (%s)", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="Could not prepare authorization") from None
 
 
 @router.get("/{connector_type}/oauth2callback", response_model=None)
@@ -276,14 +265,9 @@ async def connector_oauth_callback(
     Handles the OAuth 2.0 callback from the authentication provider.
     Validates state, finalizes authentication, and stores credentials.
     """
-    logger.info(
-        f"Received OAuth callback for '{connector_type}'. Code: {'SET' if code else 'NOT_SET'}, "
-        f"State: {'SET' if state else 'NOT_SET'}, Error: {error}"
-    )
-
     if error:
-        logger.error(f"OAuth provider returned error for '{connector_type}': {error} - {error_description}")
-        raise HTTPException(status_code=400, detail=f"OAuth provider error: {error_description or error}")
+        logger.error("OAuth provider declined authorization for %s", connector_type)
+        raise HTTPException(status_code=400, detail="OAuth provider declined authorization")
 
     # --- Session Data Retrieval and Validation ---
     stored_state = request.session.pop("oauth_state", None)
@@ -291,10 +275,7 @@ async def connector_oauth_callback(
     auth_context_json_str = request.session.pop("oauth_auth_context_json", None)
 
     if not stored_state or not state or stored_state != state:
-        logger.error(
-            f"OAuth state mismatch for '{connector_type}'. Expected: '{stored_state}', "
-            f"Received: '{state}'. IP: {request.client.host if request.client else 'unknown'}"
-        )
+        logger.error("OAuth state mismatch for %s", connector_type)
         raise HTTPException(status_code=400, detail="Invalid OAuth state. Authentication failed.")
 
     if not stored_connector_type or stored_connector_type != connector_type:
@@ -314,7 +295,7 @@ async def connector_oauth_callback(
         # connector variable will be defined by calling service.get_connector
         # but we need to ensure it's done within a try block that can handle connector-specific errors.
     except Exception as e:  # Covers AuthContext reconstruction and ConnectorService instantiation
-        logger.error(f"Failed to reconstruct AuthContext or instantiate ConnectorService: {str(e)}")
+        logger.error(f"Failed to reconstruct AuthContext or instantiate ConnectorService: {type(e).__name__}")
         raise HTTPException(status_code=500, detail="Internal server error during authentication setup.")
 
     # --- Code Validation (can now use service.user_identifier if needed in logs) ---
@@ -327,7 +308,6 @@ async def connector_oauth_callback(
 
     # Reconstruct the full authorization response URL that the provider redirected to.
     authorization_response_url = str(request.url)
-    logger.debug(f"Full authorization_response_url for '{connector_type}': {authorization_response_url}")
 
     try:
         # Now get the connector, as service is initialized
@@ -346,7 +326,7 @@ async def connector_oauth_callback(
             )
             app_redirect_uri = request.session.pop("app_redirect_uri", None)
             if app_redirect_uri:
-                logger.info(f"Redirecting to frontend app_redirect_uri: {app_redirect_uri}")
+                logger.info("Redirecting to the frontend after authorization")
                 return RedirectResponse(url=app_redirect_uri)
             else:
                 logger.info("No app_redirect_uri found, showing generic success page.")
@@ -364,17 +344,14 @@ async def connector_oauth_callback(
             )
             raise HTTPException(status_code=500, detail="Failed to finalize authentication with the provider.")
 
-    except ValueError as ve:
-        logger.error(f"Error during OAuth callback for '{connector_type}' for user '{service.user_identifier}': {ve}")
-        raise HTTPException(status_code=400, detail=str(ve))
+    except ValueError:
+        logger.error("Invalid authentication response for %s", connector_type)
+        raise HTTPException(status_code=400, detail="Invalid authentication details") from None
     except NotImplementedError:
         logger.error(f"Connector '{connector_type}' is not fully implemented for auth finalization.")
         raise HTTPException(status_code=501, detail=f"Connector '{connector_type}' not fully implemented.")
     except Exception as e:
-        user_id_for_log = service.user_identifier if "service" in locals() else "unknown user"
-        logger.exception(
-            f"Unexpected error during OAuth callback for '{connector_type}' for user '{user_id_for_log}': {e}"
-        )
+        logger.error("Unexpected error during OAuth callback for %s (%s)", connector_type, type(e).__name__)
         raise HTTPException(status_code=500, detail="Internal server error during authentication callback.")
 
 
@@ -407,17 +384,14 @@ async def finalize_manual_auth(
             )
             raise HTTPException(status_code=400, detail="Invalid credentials provided.")
 
-    except ValueError as ve:
-        logger.error(f"Error during manual auth for '{connector_type}' for user '{service.user_identifier}': {ve}")
-        raise HTTPException(status_code=400, detail=str(ve))
+    except ValueError:
+        logger.error("Invalid authentication response for %s", connector_type)
+        raise HTTPException(status_code=400, detail="Invalid authentication details") from None
     except NotImplementedError:
         logger.error(f"Connector '{connector_type}' is not fully implemented for manual auth finalization.")
         raise HTTPException(status_code=501, detail=f"Connector '{connector_type}' not fully implemented.")
     except Exception as e:
-        user_id_for_log = service.user_identifier if "service" in locals() else "unknown user"
-        logger.exception(
-            f"Unexpected error during manual auth for '{connector_type}' for user '{user_id_for_log}': {e}"
-        )
+        logger.error("Unexpected error during manual auth for %s (%s)", connector_type, type(e).__name__)
         raise HTTPException(status_code=500, detail="Internal server error during manual authentication.")
 
 

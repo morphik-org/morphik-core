@@ -40,7 +40,7 @@ class GitHubConnector(BaseConnector):
                 token_file.write(access_token)
             logger.info(f"Successfully saved GitHub token for user {self.user_morphik_id}")
         except Exception as e:
-            logger.error(f"Failed to save GitHub token for user {self.user_morphik_id}: {e}")
+            logger.error(f"Failed to save GitHub token for user {self.user_morphik_id}: {type(e).__name__}")
 
     def _load_credentials(self) -> None:
         token_path = self._get_user_token_path()
@@ -53,7 +53,7 @@ class GitHubConnector(BaseConnector):
                 self.client.get_user().login
                 logger.info(f"Successfully loaded GitHub token for user {self.user_morphik_id}")
             except Exception as e:
-                logger.error(f"Failed to load GitHub token for user {self.user_morphik_id}: {e}")
+                logger.error(f"Failed to load GitHub token for user {self.user_morphik_id}: {type(e).__name__}")
                 self.client = None
         else:
             logger.info(f"No GitHub token found for user {self.user_morphik_id}")
@@ -140,8 +140,8 @@ class GitHubConnector(BaseConnector):
             return True
 
         except Exception as e:
-            logger.error(f"Failed to exchange GitHub code for token: {e}")
-            raise ValueError(f"Failed to complete GitHub OAuth: {str(e)}")
+            logger.error(f"Failed to exchange GitHub code for token: {type(e).__name__}")
+            raise ValueError("Failed to complete GitHub OAuth") from None
 
     def _guess_mime_type(self, filename: str) -> str:
         """Guess the MIME type from the file extension."""
@@ -304,7 +304,7 @@ class GitHubConnector(BaseConnector):
                 self.client = None
                 return True
             except Exception as e:
-                logger.error(f"Error deleting GitHub token for user {self.user_morphik_id}: {e}")
+                logger.error(f"Error deleting GitHub token for user {self.user_morphik_id}: {type(e).__name__}")
                 return False
 
         self.client = None

@@ -44,7 +44,7 @@ class GoogleDriveConnector(BaseConnector):
             token_path.write_text(self.creds.to_json())
             logger.info(f"Successfully saved token for user {self.user_morphik_id} to {token_path}")
         except Exception as e:
-            logger.error(f"Failed to save token for user {self.user_morphik_id} to {token_path}: {e}")
+            logger.error(f"Failed to save token for user {self.user_morphik_id} to {token_path}: {type(e).__name__}")
 
     def _load_credentials(self) -> None:
         token_path = self._get_user_token_path()
@@ -55,7 +55,7 @@ class GoogleDriveConnector(BaseConnector):
                 loaded_creds = Credentials.from_authorized_user_info(json.loads(token_path.read_text()))
                 logger.info(f"Successfully loaded token for user {self.user_morphik_id} from {token_path}")
             except Exception as e:
-                logger.error(f"Failed to load token for user {self.user_morphik_id} from {token_path}: {e}")
+                logger.error(f"Failed to load token for user {self.user_morphik_id} from {token_path}: {type(e).__name__}")
                 # Optionally, attempt to delete corrupted token file: token_path.unlink(missing_ok=True)
                 self.creds = None
                 self.service = None
@@ -70,7 +70,7 @@ class GoogleDriveConnector(BaseConnector):
                     # self.creds is now updated with new access token and potentially new refresh token
                     self._save_credentials()  # Save the refreshed (and now current) credentials
                 except Exception as e:
-                    logger.error(f"Failed to refresh token for user {self.user_morphik_id}: {e}. Clearing credentials.")
+                    logger.error(f"Failed to refresh token for user {self.user_morphik_id}: {type(e).__name__}. Clearing credentials.")
                     self.creds = None
                     # Optionally, delete the token file that failed to refresh: token_path.unlink(missing_ok=True)
             elif not self.creds.valid:
@@ -140,7 +140,7 @@ class GoogleDriveConnector(BaseConnector):
             authorization_url, _ = flow.authorization_url(access_type="offline", prompt="consent")
             return {"authorization_url": authorization_url}
         except Exception as e:
-            logger.error(f"Error preparing auth URL for status: {e}")
+            logger.error(f"Error preparing auth URL for status: {type(e).__name__}")
             return {}
 
     async def initiate_auth(self) -> Dict[str, Any]:
@@ -178,7 +178,7 @@ class GoogleDriveConnector(BaseConnector):
         # The actual state comparison should use the state passed in auth_response_data
         # against the state from the user's session (managed by the router).
         self._flow_state = state
-        logger.info(f"Generated authorization_url for user {self.user_morphik_id}, state: {state[:10]}...")
+        logger.info(f"Generated authorization_url for user {self.user_morphik_id}")
         return {"authorization_url": authorization_url, "state": state}
 
     async def finalize_auth(self, auth_response_data: Dict[str, Any]) -> bool:
@@ -247,10 +247,10 @@ class GoogleDriveConnector(BaseConnector):
                 return False
 
         except GoogleAuthError as e:  # More specific Google auth errors
-            logger.error(f"Google authentication error during token fetch for user {self.user_morphik_id}: {e}")
+            logger.error(f"Google authentication error during token fetch for user {self.user_morphik_id}: {type(e).__name__}")
             return False
         except Exception as e:
-            logger.error(f"Error fetching token or saving credentials for user {self.user_morphik_id}: {e}")
+            logger.error(f"Error fetching token or saving credentials for user {self.user_morphik_id}: {type(e).__name__}")
             # Potentially clear self.creds if token fetch failed partway
             self.creds = None
             return False
@@ -412,7 +412,7 @@ class GoogleDriveConnector(BaseConnector):
             return file_content_bytes_io
 
         except GoogleAuthError as e:  # Catch auth-specific errors explicitly
-            logger.error(f"Authentication error downloading file '{file_id}' for user '{self.user_morphik_id}': {e}")
+            logger.error(f"Authentication error downloading file '{file_id}' for user '{self.user_morphik_id}': {type(e).__name__}")
             # Potentially try to re-authenticate or guide user to re-auth
             self.creds = None  # Invalidate current creds
             self.service = None
@@ -499,7 +499,7 @@ class GoogleDriveConnector(BaseConnector):
                 self.service = None
                 return True
             except OSError as e:  # More specific exception for file operations
-                logger.error(f"Error deleting token file for user {self.user_morphik_id} at {token_path}: {e}")
+                logger.error(f"Error deleting token file for user {self.user_morphik_id} at {token_path}: {type(e).__name__}")
                 return False
         logger.info(
             f"No token file found to delete for user {self.user_morphik_id} at {token_path}. Considered success."

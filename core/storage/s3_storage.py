@@ -132,7 +132,7 @@ class S3Storage(BaseStorage):
                 await loop.run_in_executor(_get_s3_executor(), _sync_upload)
             return target_bucket, key
         except ClientError as e:
-            logger.error(f"Error uploading to S3: {e}")
+            logger.error("Error uploading to S3 (%s)", type(e).__name__)
             raise
 
     async def upload_from_base64(
@@ -201,7 +201,7 @@ class S3Storage(BaseStorage):
             )
 
         except Exception as e:
-            logger.error(f"Error uploading base64 content to S3: {e}")
+            logger.error("Error uploading base64 content to S3 (%s)", type(e).__name__)
             raise
 
     async def download_file(self, bucket: str, key: str, version: str | None = None, **kwargs) -> bytes:
@@ -226,7 +226,7 @@ class S3Storage(BaseStorage):
             error_code = e.response.get("Error", {}).get("Code", "")
             if error_code in ("NoSuchKey", "404"):
                 raise FileNotFoundError(f"File not found: {bucket}/{key}") from e
-            logger.error(f"Error downloading from S3: {e}")
+            logger.error("Error downloading from S3 (%s)", type(e).__name__)
             raise
 
     async def get_download_url(self, bucket: str, key: str, expires_in: int = 3600) -> str:
@@ -241,7 +241,7 @@ class S3Storage(BaseStorage):
                 ExpiresIn=expires_in,
             )
         except ClientError as e:
-            logger.error(f"Error generating presigned URL: {e}")
+            logger.error("Error generating presigned URL (%s)", type(e).__name__)
             return ""
 
     async def get_object_size(self, bucket: str, key: str) -> int:
@@ -256,15 +256,15 @@ class S3Storage(BaseStorage):
         try:
             return await loop.run_in_executor(_get_s3_executor(), _sync_head)
         except ClientError as e:
-            logger.error("Error getting size for s3://%s/%s: %s", target_bucket, key, e)
+            logger.error("Error getting S3 object size (%s)", type(e).__name__)
             raise
 
     async def delete_file(self, bucket: str, key: str) -> bool:
         """Delete file from S3."""
         try:
             self.s3_client.delete_object(Bucket=bucket, Key=key)
-            logger.info(f"File {key} deleted from bucket {bucket}")
+            logger.info("Deleted S3 object")
             return True
         except ClientError as e:
-            logger.error(f"Error deleting from S3: {e}")
+            logger.error("Error deleting from S3 (%s)", type(e).__name__)
             return False

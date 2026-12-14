@@ -12,8 +12,10 @@ import requests
 import sentry_sdk
 import tomli
 from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware  # Import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -32,6 +34,7 @@ from core.dependencies import get_optional_redis_pool, get_redis_pool
 from core.limits_utils import check_and_increment_limits
 from core.logging_config import setup_logging
 from core.middleware.profiling import ProfilingMiddleware
+from core.model_credentials import public_config
 from core.models.auth import AuthContext
 from core.models.chat import ChatMessage
 from core.models.completion import CompletionResponse
@@ -52,6 +55,7 @@ from core.routes.health import router as health_router
 from core.routes.ingest import router as ingest_router
 from core.routes.logs import router as logs_router  # noqa: E402 – import after FastAPI app
 from core.routes.migrate import router as migrate_router
+from core.routes.models import resolve_model_config
 from core.routes.models import router as models_router
 from core.routes.usage import router as usage_router
 from core.routes.v2 import router as v2_router
@@ -179,6 +183,16 @@ else:
 
 app = FastAPI(lifespan=lifespan)
 
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError):
+    # A missing field can echo the entire input, including unrelated credentials.
+    path = request.scope.get("path", "").rstrip("/")
+    if path in {"/models", "/api-keys", "/local/generate_uri", "/cloud/generate_uri", "/query"} or path.endswith("/auth/finalize"):
+        return JSONResponse(status_code=422, content={"detail": "Invalid request parameters"})
+    return await request_validation_exception_handler(request, exc)
+
+
 # --------------------------------------------------------
 # Optional per-request profiler (ENABLE_PROFILING=1)
 # --------------------------------------------------------
@@ -245,8 +259,13 @@ async def get_available_models(auth: AuthContext = Depends(verify_token)):
                 "id": model_key,
                 "model": model_config.get("model_name", model_key),
                 "provider": _extract_provider(model_config.get("model_name", "")),
-                "config": model_config,
+                "config": public_config(model_config),
             }
+
+            if model_info["config"] != model_config:
+                # Select a credential-bearing registered model by name, without
+                # round-tripping its provider settings through the client.
+                model_info["config"] = {"model_name": model_info["model"], "registered_model": model_key}
 
             # Categorize models based on their names or configuration
             if "embedding" in model_key.lower():
@@ -267,7 +286,7 @@ async def get_available_models(auth: AuthContext = Depends(verify_token)):
             "providers": ["openai", "anthropic", "google", "azure", "ollama", "custom"],
         }
     except Exception as e:
-        logger.error(f"Error loading models: {e}")
+        logger.error("Error loading models (%s)", type(e).__name__)
         raise HTTPException(status_code=500, detail="Failed to load available models")
 
 
@@ -717,7 +736,7 @@ async def query_completion(
                 history,
                 perf,
                 request.stream_response,
-                request.llm_config,
+                await resolve_model_config(request.llm_config, auth),
                 request.padding,
                 request.inline_citations,
             )
@@ -1026,8 +1045,8 @@ async def generate_local_uri(
         # Re-raise HTTP exceptions
         raise
     except Exception as e:
-        logger.error(f"Error generating local URI: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error generating local URI (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Could not generate URI") from None
 
 
 @app.post("/cloud/generate_uri", include_in_schema=True)
@@ -1196,8 +1215,8 @@ async def generate_cloud_uri(
         # Re-raise HTTP exceptions
         raise
     except Exception as e:
-        logger.error(f"Error generating cloud URI: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error generating cloud URI (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Could not generate URI") from None
 
 
 @app.get("/apps", include_in_schema=True)
@@ -1664,7 +1683,7 @@ async def rename_cloud_app(
             _, rest = rest.split(":", 1)
             token, domain = rest.split("@", 1)
         except (IndexError, ValueError):
-            logger.warning("Unexpected app URI format; leaving URI unchanged: %s", existing_uri)
+            logger.warning("Unexpected app URI format; leaving URI unchanged")
             return existing_uri
 
         return f"morphik://{name}:{token}@{domain}"

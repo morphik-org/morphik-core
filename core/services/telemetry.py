@@ -150,7 +150,7 @@ class JSONLSpanExporter(SpanExporter):
         status = attrs.get("operation.status") or (
             "error" if span.status.status_code is StatusCode.ERROR else "success"
         )
-        error_message = attrs.get("error.message") or span.status.description
+        error_message = "operation failed" if status == "error" else None
 
         def _as_int(value: Any, default: int = 0) -> int:
             try:
@@ -655,7 +655,9 @@ class TelemetryService:
         if current_span and current_span.get_span_context().is_valid:
             span_context = nullcontext(current_span)
         else:
-            span_context = self.tracer.start_as_current_span(operation_type)
+            span_context = self.tracer.start_as_current_span(
+                operation_type, record_exception=False, set_status_on_exception=False
+            )
 
         span_ref = None
 
@@ -678,10 +680,9 @@ class TelemetryService:
 
         except Exception as exc:
             status = "error"
-            error_msg = str(exc)
+            error_msg = type(exc).__name__
             if span_ref:
                 span_ref.set_status(Status(StatusCode.ERROR))
-                span_ref.record_exception(exc)
                 span_ref.set_attribute("error.message", error_msg)
             raise
         finally:

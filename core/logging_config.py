@@ -7,12 +7,23 @@ LOG_MAX_BYTES = 100 * 1024 * 1024
 LOG_BACKUP_COUNT = 10
 
 
+def _strip_access_query(record: logging.LogRecord) -> bool:
+    # Uvicorn supplies (client, method, path with query, version, status).
+    # OAuth codes and signed links must not end up in either log handler.
+    args = record.args
+    if isinstance(args, tuple) and len(args) == 5 and isinstance(args[2], str):
+        record.args = (*args[:2], args[2].partition("?")[0], *args[3:])
+    return True
+
+
 def setup_logging(log_level: str = "INFO"):
     """Set up logging configuration.
 
     Args:
         log_level: Logging level (DEBUG, INFO, WARNING, ERROR). Defaults to INFO.
     """
+    logging.getLogger("uvicorn.access").addFilter(_strip_access_query)
+
     # Create logs directory if it doesn't exist
     log_dir = Path("logs")
     log_dir.mkdir(exist_ok=True)

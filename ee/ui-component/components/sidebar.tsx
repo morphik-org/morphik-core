@@ -7,7 +7,6 @@
  * Features:
  * - URL-based navigation (traditional Next.js routing)
  * - URI editing capability for local development
- * - localStorage persistence for connection settings
  * - Used for standalone development and testing
  *
  * Safe to modify for local dev features - does NOT affect cloud UI!

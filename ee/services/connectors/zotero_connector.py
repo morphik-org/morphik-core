@@ -40,7 +40,7 @@ class ZoteroConnector(BaseConnector):
                 json.dump(self.credentials, creds_file)
             logger.info(f"Successfully saved Zotero credentials for user {self.user_morphik_id}")
         except Exception as e:
-            logger.error(f"Failed to save Zotero credentials for user {self.user_morphik_id}: {e}")
+            logger.error(f"Failed to save Zotero credentials for user {self.user_morphik_id}: {type(e).__name__}")
 
     def _load_credentials(self) -> None:
         """Load credentials from file and initialize Zotero client."""
@@ -76,14 +76,14 @@ class ZoteroConnector(BaseConnector):
                 self.zot_client.key_info()
                 logger.info(f"Successfully loaded Zotero credentials for user {self.user_morphik_id}")
             except Exception as e:
-                logger.error(f"Zotero credentials invalid for user {self.user_morphik_id}: {e}")
+                logger.error(f"Zotero credentials invalid for user {self.user_morphik_id}: {type(e).__name__}")
                 self.credentials = None
                 self.zot_client = None
                 # Remove invalid credentials file
                 creds_path.unlink(missing_ok=True)
 
         except Exception as e:
-            logger.error(f"Failed to load Zotero credentials for user {self.user_morphik_id}: {e}")
+            logger.error(f"Failed to load Zotero credentials for user {self.user_morphik_id}: {type(e).__name__}")
             self.credentials = None
             self.zot_client = None
 
@@ -169,7 +169,7 @@ class ZoteroConnector(BaseConnector):
             return True
 
         except Exception as e:
-            logger.error(f"Zotero authentication failed for user {self.user_morphik_id}: {e}")
+            logger.error(f"Zotero authentication failed for user {self.user_morphik_id}: {type(e).__name__}")
             return False
 
     async def list_files(
@@ -326,7 +326,7 @@ class ZoteroConnector(BaseConnector):
                 creds_path.unlink()
                 logger.info(f"Successfully deleted Zotero credentials for user {self.user_morphik_id}")
             except OSError as e:
-                logger.error(f"Error deleting Zotero credentials for user {self.user_morphik_id}: {e}")
+                logger.error(f"Error deleting Zotero credentials for user {self.user_morphik_id}: {type(e).__name__}")
                 return False
 
         self.credentials = None

@@ -171,6 +171,7 @@ class PostgresDatabase:
             pool_timeout=pool_timeout,
             # Echo SQL for debugging (set to False in production)
             echo=False,
+            hide_parameters=True,
             connect_args={"server_settings": {"statement_timeout": "30000"}},  # 30 second timeout
         )
         self.async_session = sessionmaker(self.engine, class_=AsyncSession, expire_on_commit=False)
@@ -2638,7 +2639,7 @@ class PostgresDatabase:
             return True
 
         except Exception as e:
-            logger.error(f"Error storing model config: {str(e)}")
+            logger.error("Error storing model config (%s)", type(e).__name__)
             return False
 
     async def get_model_configs(self, user_id: str, app_id: str) -> List[ModelConfig]:
@@ -2670,7 +2671,7 @@ class PostgresDatabase:
                 return configs
 
         except Exception as e:
-            logger.error(f"Error listing model configs: {str(e)}")
+            logger.error("Error listing model configs (%s)", type(e).__name__)
             return []
 
     async def update_model_config(self, config_id: str, user_id: str, app_id: str, updates: Dict[str, Any]) -> bool:
@@ -2700,7 +2701,7 @@ class PostgresDatabase:
                 return True
 
         except Exception as e:
-            logger.error(f"Error updating model config: {str(e)}")
+            logger.error("Error updating model config (%s)", type(e).__name__)
             return False
 
     async def delete_model_config(self, config_id: str, user_id: str, app_id: str) -> bool:
@@ -2726,7 +2727,7 @@ class PostgresDatabase:
                 return True
 
         except Exception as e:
-            logger.error(f"Error deleting model config: {str(e)}")
+            logger.error("Error deleting model config (%s)", type(e).__name__)
             return False
 
     async def search_documents_by_name(

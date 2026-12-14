@@ -423,7 +423,6 @@ const DocumentsSection = React.forwardRef<
       async (documentId: string) => {
         try {
           const url = `${effectiveApiUrl}/documents/${documentId}`;
-          console.log("DocumentsSection: Fetching document detail from:", url);
 
           // Use non-blocking fetch to avoid locking the UI
           fetch(url, {
@@ -540,7 +539,6 @@ const DocumentsSection = React.forwardRef<
         try {
           // Get the download URL for this document
           const downloadUrlEndpoint = `${effectiveApiUrl}/documents/${documentId}/download_url`;
-          console.log("Fetching download URL from:", downloadUrlEndpoint);
 
           const downloadUrlResponse = await fetch(downloadUrlEndpoint, {
             headers: {
@@ -549,12 +547,10 @@ const DocumentsSection = React.forwardRef<
           });
 
           if (!downloadUrlResponse.ok) {
-            console.error("Download URL request failed:", downloadUrlResponse.status, downloadUrlResponse.statusText);
             throw new Error("Failed to get download URL");
           }
 
           const downloadData = await downloadUrlResponse.json();
-          console.log("Download URL response:", downloadData);
 
           let downloadUrl = downloadData.download_url;
 
@@ -564,8 +560,6 @@ const DocumentsSection = React.forwardRef<
             // Use our direct file endpoint instead for local storage
             downloadUrl = `${effectiveApiUrl}/documents/${documentId}/file`;
           }
-
-          console.log("Final download URL:", downloadUrl);
 
           // Create a temporary link to trigger download
           const link = window.document.createElement("a");

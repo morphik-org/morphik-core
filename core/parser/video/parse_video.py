@@ -149,7 +149,7 @@ class VisionModelClient:
             raise ValueError(f"Model '{self.model_key}' not found in registered_models configuration")
 
         self.model_config = self.settings.REGISTERED_MODELS[self.model_key]
-        logger.info(f"Initialized VisionModelClient with model_key={self.model_key}, config={self.model_config}")
+        logger.info(f"Initialized VisionModelClient with model_key={self.model_key}")
 
         # Check if the model has vision capability
         if not self.model_config.get("vision", False):
