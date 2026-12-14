@@ -21,8 +21,10 @@ import { CustomModel } from "@/components/types";
 import { useTheme } from "next-themes";
 import { useMorphik } from "@/contexts/morphik-context";
 
+import { publicModelConfig, type ProviderSettings } from "@/lib/provider-settings";
+
 interface ModelManagerProps {
-  apiKeys: Record<string, { apiKey?: string; baseUrl?: string; [key: string]: unknown }>;
+  apiKeys: Record<string, ProviderSettings>;
   authToken?: string | null;
 }
 
@@ -105,9 +107,7 @@ const PROVIDER_INFO = {
     icon: "☁️",
     exampleConfig: {
       model: "azure/gpt-4",
-      api_base: "https://your-resource.openai.azure.com",
       api_version: "2023-05-15",
-      api_key: "your-azure-api-key",
     },
     docsUrl: "https://docs.litellm.ai/docs/providers/azure",
   },
@@ -123,6 +123,11 @@ const PROVIDER_INFO = {
     requiresApiKey: false,
   },
 };
+
+function asModel({ id, name, provider, config }: CustomModel): CustomModel {
+  const filtered = publicModelConfig(config);
+  return { id, name, provider, model_name: String(filtered.model || filtered.model_name || ""), config: filtered };
+}
 
 export function ModelManager({ apiKeys, authToken }: ModelManagerProps) {
   const [models, setModels] = useState<CustomModel[]>([]);
@@ -155,192 +160,67 @@ export function ModelManager({ apiKeys, authToken }: ModelManagerProps) {
     }
   };
 
-  // Load saved models from backend or localStorage
   useEffect(() => {
-    const loadModels = async () => {
+    const pending = new AbortController();
+    setModels([]);
+    async function loadModels() {
       try {
-        if (authToken) {
-          const response = await fetch(`${apiBaseUrl}/models/custom`, {
-            headers: {
-              Authorization: `Bearer ${authToken}`,
-            },
-          });
-
-          if (response.ok) {
-            const customModels = await response.json();
-            const transformedModels = customModels.map(
-              (m: { id: string; name: string; provider: string; config: { model?: string; model_name?: string } }) => ({
-                id: m.id,
-                name: m.name,
-                provider: m.provider,
-                model_name: m.config.model || m.config.model_name || "",
-                config: m.config,
-              })
-            );
-            setModels(transformedModels);
-            // Also update localStorage
-            localStorage.setItem("morphik_custom_models", JSON.stringify(transformedModels));
-          } else {
-            throw new Error("Failed to load models");
-          }
-        } else {
-          // Fall back to localStorage
-          const savedModels = localStorage.getItem("morphik_custom_models");
-          if (savedModels) {
-            try {
-              setModels(JSON.parse(savedModels));
-            } catch (err) {
-              console.error("Failed to parse saved models:", err);
-            }
-          }
-        }
-      } catch (err) {
-        console.error("Failed to load models:", err);
-        // Fall back to localStorage on error
-        const savedModels = localStorage.getItem("morphik_custom_models");
-        if (savedModels) {
-          try {
-            setModels(JSON.parse(savedModels));
-          } catch (parseErr) {
-            console.error("Failed to parse saved models:", parseErr);
-          }
-        }
+        const response = await fetch(`${apiBaseUrl}/models/custom`, {
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          cache: "no-store",
+          signal: pending.signal,
+        });
+        if (!response.ok) throw new Error();
+        const data: CustomModel[] = await response.json();
+        if (!pending.signal.aborted) setModels(data.map(asModel));
+      } catch {
+        if (!pending.signal.aborted) showAlert("Failed to load models", { type: "error" });
       }
-    };
-
-    loadModels();
-  }, [authToken]);
-
-  // Save models to backend and localStorage
-  const saveModels = async (updatedModels: CustomModel[]) => {
-    setModels(updatedModels);
-
-    // Always save to localStorage as fallback
-    localStorage.setItem("morphik_custom_models", JSON.stringify(updatedModels));
-
-    // Note: Individual model operations (add/delete) will handle backend updates
-  };
+    }
+    void loadModels();
+    return () => pending.abort();
+  }, [apiBaseUrl, authToken]);
 
   const handleAddModel = async () => {
     if (!newModel.name || !newModel.provider || !newModel.config) {
       showAlert("Please fill in all fields", { type: "error" });
       return;
     }
-
     try {
-      const config = JSON.parse(newModel.config);
-
-      // Auto-inject API key if available for the provider and provider requires it
-      const providerInfo = PROVIDER_INFO[newModel.provider as keyof typeof PROVIDER_INFO];
-      if (providerInfo && "requiresApiKey" in providerInfo && providerInfo.requiresApiKey === false) {
-        // Provider doesn't require API key, skip injection
-      } else if (apiKeys[newModel.provider]?.apiKey && !config.api_key) {
-        config.api_key = apiKeys[newModel.provider].apiKey;
+      const config: unknown = JSON.parse(newModel.config);
+      if (JSON.stringify(publicModelConfig(config)) !== JSON.stringify(config)) {
+        showAlert("Keep credentials in the API Keys tab", { type: "error" });
+        return;
       }
-
-      // Extract model_name from config
-      const model_name = config.model || config.model_name || "";
-
-      if (authToken) {
-        // Save to backend using the new /models endpoint
-        const response = await fetch(`${apiBaseUrl}/models`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${authToken}`,
-          },
-          body: JSON.stringify({
-            name: newModel.name,
-            provider: newModel.provider,
-            config,
-          }),
-        });
-
-        if (!response.ok) {
-          throw new Error("Failed to save model");
-        }
-
-        const createdModel = await response.json();
-        const updatedModels = [
-          ...models,
-          {
-            id: createdModel.id,
-            name: createdModel.name,
-            provider: createdModel.provider,
-            model_name: config.model || config.model_name || "",
-            config: createdModel.config,
-          },
-        ];
-        setModels(updatedModels);
-        // Also save to localStorage for immediate availability in ModelSelector2
-        localStorage.setItem("morphik_custom_models", JSON.stringify(updatedModels));
-      } else {
-        // Save to localStorage only
-        const model: CustomModel = {
-          id: `custom_${Date.now()}`,
-          name: newModel.name,
-          provider: newModel.provider,
-          model_name,
-          config,
-        };
-
-        saveModels([...models, model]);
-      }
-
+      const response = await fetch(`${apiBaseUrl}/models`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}) },
+        body: JSON.stringify({ ...newModel, config }),
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error();
+      const model = asModel(await response.json());
+      setModels(prev => [...prev, model]);
       setNewModel({ name: "", provider: "", config: "" });
       setShowAddDialog(false);
       showAlert("Model added successfully", { type: "success" });
-    } catch (err: unknown) {
-      const errorMessage = err instanceof Error ? err.message : "Unknown error";
-      if (errorMessage.includes("JSON")) {
-        showAlert("Invalid JSON configuration", { type: "error" });
-      } else {
-        showAlert(`Failed to add model: ${errorMessage}`, { type: "error" });
-      }
+    } catch (error) {
+      showAlert(error instanceof SyntaxError ? "Invalid JSON configuration" : "Failed to add model", { type: "error" });
     }
   };
 
   const handleDeleteModel = async (id: string) => {
     try {
-      if (authToken) {
-        // Delete from backend
-        const response = await fetch(`${apiBaseUrl}/models/${id}`, {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
-        });
-
-        if (!response.ok) {
-          throw new Error("Failed to delete model");
-        }
-      }
-
-      // Update local state and localStorage
-      const updatedModels = models.filter(m => m.id !== id);
-      setModels(updatedModels);
-      localStorage.setItem("morphik_custom_models", JSON.stringify(updatedModels));
-
+      const response = await fetch(`${apiBaseUrl}/models/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        redirect: "error",
+      });
+      if (!response.ok) throw new Error();
+      setModels(prev => prev.filter(m => m.id !== id));
       showAlert("Model deleted", { type: "success" });
-    } catch (err) {
-      console.error("Failed to delete model:", err);
+    } catch {
       showAlert("Failed to delete model", { type: "error" });
-    }
-  };
-
-  const handleUpdateModel = async (id: string, updates: Partial<CustomModel>) => {
-    try {
-      const updatedModels = models.map(m => (m.id === id ? { ...m, ...updates } : m));
-
-      // Update local state and localStorage
-      setModels(updatedModels);
-      localStorage.setItem("morphik_custom_models", JSON.stringify(updatedModels));
-
-      setEditingModel(null);
-      showAlert("Model updated", { type: "success" });
-    } catch (err) {
-      console.error("Failed to update model:", err);
-      showAlert("Failed to update model", { type: "error" });
     }
   };
 
@@ -361,7 +241,7 @@ export function ModelManager({ apiKeys, authToken }: ModelManagerProps) {
     }
     return (
       (providerInfo && "requiresApiKey" in providerInfo && providerInfo.requiresApiKey === false) ||
-      apiKeys[provider]?.apiKey
+      apiKeys[provider]?.configured
     );
   });
 
@@ -403,7 +283,14 @@ export function ModelManager({ apiKeys, authToken }: ModelManagerProps) {
                     {editingModel === model.id ? (
                       <Input
                         value={model.name}
-                        onChange={e => handleUpdateModel(model.id, { name: e.target.value })}
+                        onChange={e => {
+                          const name = e.target.value;
+                          setModels(prev => prev.map(item => (item.id === model.id ? { ...item, name } : item)));
+                        }}
+                        onBlur={() => {
+                          setEditingModel(null);
+                          showAlert("Name changed for this session", { type: "info", duration: 3000 });
+                        }}
                         className="h-8 w-48"
                       />
                     ) : (
@@ -529,7 +416,7 @@ export function ModelManager({ apiKeys, authToken }: ModelManagerProps) {
                 className="font-mono text-sm"
               />
               <p className="mt-1 text-xs text-muted-foreground">
-                Enter a valid JSON configuration. The API key will be automatically added from your saved keys.
+                Enter a valid JSON configuration. Manage credentials in API Keys.
               </p>
             </div>
           </div>

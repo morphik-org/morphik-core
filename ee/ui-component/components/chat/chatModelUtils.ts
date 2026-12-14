@@ -1,3 +1,4 @@
+import { lemonadePreferences } from "@/lib/provider-settings";
 export const LEMONADE_DEFAULT_HOSTS = {
   direct: "localhost",
   docker: "host.docker.internal",
@@ -136,61 +137,10 @@ export const inferLemonadeConnectionInfo = (existingModels: AvailableModel[]): L
     }
   };
 
-  if (typeof window !== "undefined") {
-    try {
-      const savedConfigRaw = window.localStorage?.getItem("morphik_api_keys");
-      if (savedConfigRaw) {
-        const parsedConfig = JSON.parse(savedConfigRaw) as Record<string, unknown>;
-        const lemonadeConfig = asRecord(fromRecord(parsedConfig, "lemonade"));
-        if (lemonadeConfig) {
-          port = port ?? asPortString(fromRecord(lemonadeConfig, "port"));
-          updateHostMode(
-            asString(fromRecord(lemonadeConfig, "hostMode")) || asString(fromRecord(lemonadeConfig, "host_mode"))
-          );
-          backendHost = asString(fromRecord(lemonadeConfig, "host")) ?? backendHost;
-
-          const savedApiBase = asString(fromRecord(lemonadeConfig, "api_base"));
-          if (savedApiBase) {
-            const normalizedSavedApiBase = normalizeApiBase(savedApiBase) ?? savedApiBase;
-            selectedApiBase = selectedApiBase ?? normalizedSavedApiBase;
-            pushCandidateBase(discoveredBases, normalizedSavedApiBase);
-          }
-
-          const savedUiBase = asString(fromRecord(lemonadeConfig, "ui_api_base"));
-          if (savedUiBase) {
-            const normalizedSavedUi = normalizeApiBase(savedUiBase) ?? savedUiBase;
-            uiApiBase = uiApiBase ?? normalizedSavedUi;
-            pushCandidateBase(discoveredBases, normalizedSavedUi);
-          }
-
-          const savedApiBases = asRecord(fromRecord(lemonadeConfig, "api_bases"));
-          if (savedApiBases) {
-            const directCandidate = asString(fromRecord(savedApiBases, "direct"));
-            if (directCandidate) {
-              const normalizedDirect = normalizeApiBase(directCandidate) ?? directCandidate;
-              directApiBase = directApiBase ?? normalizedDirect;
-              pushCandidateBase(discoveredBases, normalizedDirect);
-            }
-
-            const dockerCandidate = asString(fromRecord(savedApiBases, "docker"));
-            if (dockerCandidate) {
-              const normalizedDocker = normalizeApiBase(dockerCandidate) ?? dockerCandidate;
-              dockerApiBase = dockerApiBase ?? normalizedDocker;
-              pushCandidateBase(discoveredBases, normalizedDocker);
-            }
-
-            const selectedCandidate = asString(fromRecord(savedApiBases, "selected"));
-            if (selectedCandidate) {
-              const normalizedSelected = normalizeApiBase(selectedCandidate) ?? selectedCandidate;
-              selectedApiBase = selectedApiBase ?? normalizedSelected;
-              pushCandidateBase(discoveredBases, normalizedSelected);
-            }
-          }
-        }
-      }
-    } catch (err) {
-      console.error("Failed to parse saved Lemonade configuration:", err);
-    }
+  const preferences = lemonadePreferences();
+  if (preferences) {
+    port = preferences.port;
+    updateHostMode(preferences.hostMode);
   }
 
   for (const model of existingModels) {

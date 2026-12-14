@@ -182,12 +182,6 @@ export function useMorphikChat({
       onChatSubmit?.(newUserMessage.content, currentQueryOptions, messagesBeforeUpdate);
 
       try {
-        console.log(`Sending to ${apiBaseUrl}/query:`, {
-          query: newUserMessage.content,
-          ...currentQueryOptions,
-          inline_citations: currentQueryOptions.inline_citations,
-        });
-
         // Ensure filters is an object before sending to the API
         let parsedFilters: Record<string, unknown> | undefined;
         if (currentQueryOptions.filters) {
@@ -291,9 +285,6 @@ export function useMorphikChat({
                           break;
 
                         case "tool":
-                          // Tool execution result - for now just log it
-                          // In the future, this could be used to show tool execution status
-                          console.log(`Tool executed: ${data.name} -> ${data.content}`);
                           break;
 
                         case "done":
@@ -395,8 +386,8 @@ export function useMorphikChat({
                           }
                           break;
                       }
-                    } catch (e) {
-                      console.warn("Failed to parse streaming data:", line);
+                    } catch {
+                      console.warn("Failed to parse streaming data");
                     }
                   }
                 }
@@ -428,7 +419,6 @@ export function useMorphikChat({
           }
 
           const data = await response.json();
-          console.log("Query response:", data);
 
           const assistantMessage: UIMessage = {
             id: generateUUID(),
@@ -442,7 +432,6 @@ export function useMorphikChat({
           // Handle sources for non-streaming responses
           if (data.sources && data.sources.length > 0) {
             try {
-              console.log(`Fetching sources from ${apiBaseUrl}/batch/chunks`);
               const sourcesResponse = await fetch(`${apiBaseUrl}/batch/chunks`, {
                 method: "POST",
                 headers: {
@@ -458,7 +447,6 @@ export function useMorphikChat({
 
               if (sourcesResponse.ok) {
                 const sourcesData = await sourcesResponse.json();
-                console.log("Sources data:", sourcesData);
 
                 setMessages(prev => {
                   const updatedMessages = [...prev];
@@ -478,15 +466,13 @@ export function useMorphikChat({
               } else {
                 console.error("Error fetching sources:", sourcesResponse.status, sourcesResponse.statusText);
               }
-            } catch (err) {
-              const errorMsg = err instanceof Error ? err.message : "An unknown error occurred";
-              console.error("Error fetching full source content:", errorMsg);
+            } catch {
+              console.error("Error fetching full source content");
             }
           }
         }
-      } catch (error) {
-        console.error("Chat API error:", error);
-        showAlert(error instanceof Error ? error.message : "Failed to get chat response", {
+      } catch {
+        showAlert("Failed to get chat response", {
           type: "error",
           title: "Chat Error",
           duration: 5000,

@@ -610,7 +610,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
     (error: Error) => {
       console.error("Error loading PDF:", error);
       console.error("PDF.js worker src:", pdfjs.GlobalWorkerOptions.workerSrc);
-      console.error("PDF file URL:", pdfState.pdfDataUrl);
       console.error("PDF file object:", pdfState.file);
       console.error("PDF state:", pdfState);
 
@@ -668,7 +667,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
 
     setIsLoadingDocuments(true);
     try {
-      console.log("Fetching documents from:", `${apiBaseUrl}/documents`);
       const response = await fetch(`${apiBaseUrl}/documents`, {
         method: "POST",
         headers: {
@@ -739,7 +737,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
       try {
         // First, get the download URL for this document
         const downloadUrlEndpoint = `${apiBaseUrl}/documents/${document.id}/download_url`;
-        console.log("Fetching download URL from:", downloadUrlEndpoint);
 
         const downloadUrlResponse = await fetch(downloadUrlEndpoint, {
           headers: {
@@ -748,12 +745,10 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
         });
 
         if (!downloadUrlResponse.ok) {
-          console.error("Download URL request failed:", downloadUrlResponse.status, downloadUrlResponse.statusText);
           throw new Error("Failed to get download URL");
         }
 
         const downloadData = await downloadUrlResponse.json();
-        console.log("Download URL response:", downloadData);
 
         let downloadUrl = downloadData.download_url;
 
@@ -763,8 +758,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
           // Use our direct file endpoint instead for local storage
           downloadUrl = `${apiBaseUrl}/documents/${document.id}/file`;
         }
-
-        console.log("Final download URL:", downloadUrl);
 
         // Send the token only to our own API. Presigned storage URLs carry their own credentials.
         const pageUrl = window.location.href;
@@ -807,8 +800,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
         let pdfDataUrl: string;
         try {
           pdfDataUrl = URL.createObjectURL(blob);
-          console.log("Created PDF data URL:", pdfDataUrl);
-          console.log("PDF data URL length:", pdfDataUrl.length);
         } catch (urlError) {
           console.error("Failed to create object URL:", urlError);
           throw new Error("Failed to create PDF data URL");
@@ -878,7 +869,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
   useEffect(() => {
     console.log("PDF state changed:", pdfState);
     if (pdfState.pdfDataUrl) {
-      console.log("PDF data URL is available:", pdfState.pdfDataUrl);
     }
   }, [pdfState]);
 
@@ -908,7 +898,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
   useEffect(() => {
     console.log("PDF state changed:", pdfState);
     if (pdfState.pdfDataUrl) {
-      console.log("PDF data URL is available:", pdfState.pdfDataUrl);
     }
   }, [pdfState]);
 

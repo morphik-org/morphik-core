@@ -2,6 +2,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+from botocore.exceptions import ClientError
 
 from core import config
 from core.storage.s3_storage import S3Storage
@@ -60,3 +61,13 @@ def test_partial_legacy_credentials_do_not_fall_back_to_a_role(storage_env, monk
 def test_partial_constructor_credentials_rejected():
     with pytest.raises(ValueError, match="both AWS credentials"):
         S3Storage(aws_access_key="incomplete")
+
+
+async def test_presign_error_does_not_log_credentials(caplog):
+    with patch("boto3.client") as client:
+        storage = S3Storage()
+        error = {"Error": {"Code": "AccessDenied", "Message": "https://example.org/?signature=private-marker"}}
+        client.return_value.generate_presigned_url.side_effect = ClientError(error, "GetObject")
+        assert await storage.get_download_url("test-files", "test-object") == ""
+    assert "ClientError" in caplog.text
+    assert "private-marker" not in caplog.text

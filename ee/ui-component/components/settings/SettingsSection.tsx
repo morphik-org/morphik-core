@@ -14,18 +14,14 @@ import { ModelManager } from "./ModelManager";
 import { useChatContext } from "@/components/chat/chat-context";
 import { useTheme } from "next-themes";
 
+import { providerMetadata, saveProvider, lemonadePreferences, type ProviderSettings } from "@/lib/provider-settings";
+
 interface SettingsSectionProps {
   authToken?: string | null;
   onBackClick?: () => void;
 }
 
-interface APIKeyConfig {
-  [provider: string]: {
-    apiKey?: string;
-    baseUrl?: string;
-    [key: string]: unknown;
-  };
-}
+type APIKeyConfig = Record<string, ProviderSettings>;
 
 const PROVIDERS = [
   {
@@ -102,6 +98,8 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
   const { apiBaseUrl } = useMorphik();
   const { activeSettingsTab } = useChatContext();
   const [config, setConfig] = useState<APIKeyConfig>({});
+  const [saved, setSaved] = useState<APIKeyConfig>({});
+  const [loading, setLoading] = useState(true);
   const [showKeys, setShowKeys] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [isClient, setIsClient] = useState(false);
@@ -172,7 +170,7 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
     if (!isClient) return;
 
     const port = String(config.lemonade?.port ?? "").trim();
-    if (!port) {
+    if (!/^\d{1,5}$/.test(port) || Number(port) > 65535 || Number(port) === 0) {
       const message = "Enter the Lemonade port before testing.";
       setLemonadeStatus({ type: "error", message });
       showAlert(message, { type: "error", duration: 4000 });
@@ -228,18 +226,19 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
 
     let addedCount = 0;
     const timestamp = Date.now();
-    let existingModels: CustomModel[] = [];
-
+    let existingModels: CustomModel[];
     try {
-      const stored = localStorage.getItem("morphik_custom_models");
-      if (stored) {
-        existingModels = JSON.parse(stored) as CustomModel[];
-      }
-    } catch (err) {
-      console.error("Failed to parse stored custom models:", err);
+      const response = await fetch(`${apiBaseUrl}/models/custom`, {
+        headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+        cache: "no-store",
+      });
+      if (!response.ok) throw new Error();
+      existingModels = await response.json();
+    } catch {
+      setTestingLemonade(false);
+      showAlert("Could not load custom models", { type: "error" });
+      return;
     }
-
-    const updatedModels: CustomModel[] = [...existingModels];
     const toKey = (value: string) => `lemonade:${value.replace(/^openai\//, "")}`;
     const existingKeys = new Set(
       existingModels
@@ -291,41 +290,23 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
         },
       };
 
-      if (authToken) {
-        try {
-          const response = await fetch(`${apiBaseUrl}/models`, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${authToken}`,
-            },
-            body: JSON.stringify({
-              name: newModel.name,
-              provider: newModel.provider,
-              config: newModel.config,
-            }),
-          });
-
-          if (response.ok) {
-            const created = await response.json();
-            if (created?.id) {
-              newModel.id = created.id;
-            }
-          }
-        } catch (err) {
-          console.error("Failed to persist Lemonade model to backend:", err);
-        }
+      try {
+        const response = await fetch(`${apiBaseUrl}/models`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+          },
+          body: JSON.stringify({ name: newModel.name, provider: newModel.provider, config: newModel.config }),
+        });
+        if (!response.ok) throw new Error();
+      } catch {
+        setTestingLemonade(false);
+        showAlert("Could not save Lemonade model", { type: "error" });
+        return;
       }
-
-      updatedModels.push(newModel);
       existingKeys.add(key);
       addedCount += 1;
-    }
-
-    try {
-      localStorage.setItem("morphik_custom_models", JSON.stringify(updatedModels));
-    } catch (err) {
-      console.error("Failed to save Lemonade models to localStorage:", err);
     }
 
     const message =
@@ -344,132 +325,58 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
     setIsClient(true);
   }, []);
 
-  // Load saved configuration from localStorage and backend
   useEffect(() => {
-    if (!isClient) return;
-
-    const loadConfig = async () => {
-      // First load from localStorage (only in browser)
-      let savedConfig: string | null = null;
-      if (typeof window !== "undefined") {
-        savedConfig = localStorage.getItem("morphik_api_keys");
-        if (savedConfig) {
-          try {
-            setConfig(applyLemonadeDefaults(JSON.parse(savedConfig)));
-          } catch (err) {
-            console.error("Failed to parse saved API keys:", err);
-          }
-        }
+    const pending = new AbortController();
+    setConfig({});
+    setSaved({});
+    setShowKeys({});
+    setLoading(true);
+    async function load() {
+      try {
+        const response = await fetch(`${apiBaseUrl}/api-keys`, {
+          headers: authToken ? { Authorization: `Bearer ${authToken}` } : {},
+          cache: "no-store",
+          signal: pending.signal,
+        });
+        if (!response.ok) throw new Error();
+        const metadata = providerMetadata(await response.json());
+        if (pending.signal.aborted) return;
+        const lemonade = lemonadePreferences();
+        if (lemonade) metadata.lemonade = lemonade;
+        setConfig(metadata);
+        setSaved(metadata);
+      } catch {
+        if (!pending.signal.aborted) showAlert("Could not load provider settings", { type: "error" });
+      } finally {
+        if (!pending.signal.aborted) setLoading(false);
       }
-
-      // Then try to load from backend if we have authToken
-      if (authToken) {
-        try {
-          const response = await fetch(`${apiBaseUrl}/api-keys`, {
-            headers: {
-              Authorization: `Bearer ${authToken}`,
-            },
-          });
-
-          if (response.ok) {
-            const apiKeys = await response.json();
-            // Merge with local config, backend takes precedence
-            const mergedConfig: APIKeyConfig = {};
-
-            for (const [provider, providerData] of Object.entries(apiKeys)) {
-              const data = providerData as { configured?: boolean; baseUrl?: string };
-              if (data.configured) {
-                mergedConfig[provider] = {
-                  apiKey: (savedConfig && JSON.parse(savedConfig)[provider]?.apiKey) || "",
-                  baseUrl: data.baseUrl,
-                };
-              }
-            }
-
-            // Merge with any local-only keys
-            if (savedConfig) {
-              const localConfig = JSON.parse(savedConfig);
-              for (const [provider, data] of Object.entries(localConfig)) {
-                if (!mergedConfig[provider]) {
-                  mergedConfig[provider] = data as { apiKey?: string; baseUrl?: string; [key: string]: unknown };
-                }
-              }
-            }
-
-            setConfig(applyLemonadeDefaults(mergedConfig));
-          }
-        } catch (err) {
-          console.error("Failed to load API keys from backend:", err);
-        }
-      }
-    };
-
-    loadConfig();
-  }, [authToken, isClient]);
-
-  // Removed - MorphikUI handles breadcrumbs centrally
-  // useEffect(() => {
-  //   setCustomBreadcrumbs([{ label: "Home", href: "/" }, { label: "Settings" }]);
-  //   return () => setCustomBreadcrumbs(null);
-  // }, [setCustomBreadcrumbs]);
+    }
+    void load();
+    return () => pending.abort();
+  }, [apiBaseUrl, authToken]);
 
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Save to localStorage first (only in browser)
-      if (typeof window !== "undefined") {
-        localStorage.setItem("morphik_api_keys", JSON.stringify(config));
-      }
-
-      // If we have authToken, also save to backend
-      if (authToken) {
-        const savePromises = [];
-
-        for (const [provider, providerConfig] of Object.entries(config)) {
-          if (providerConfig.apiKey) {
-            savePromises.push(
-              fetch(`${apiBaseUrl}/api-keys`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  Authorization: `Bearer ${authToken}`,
-                },
-                body: JSON.stringify({
-                  provider,
-                  api_key: providerConfig.apiKey,
-                  base_url: providerConfig.baseUrl,
-                }),
-              })
-            );
-          }
+      for (const [provider, settings] of Object.entries(config)) {
+        if (JSON.stringify(settings) === JSON.stringify(saved[provider])) continue;
+        if (provider === "lemonade") {
+          const port = String(settings.port ?? "");
+          if (!/^\d{1,5}$/.test(port) || Number(port) > 65535 || Number(port) === 0) throw new Error();
+          const hostMode = getNormalizedLemonadeMode(settings.hostMode);
+          window.localStorage.setItem("morphik_lemonade", JSON.stringify({ port, hostMode }));
+          setSaved(prev => ({ ...prev, lemonade: settings }));
+          continue;
         }
-
-        const results = await Promise.allSettled(savePromises);
-        const failed = results.filter(r => r.status === "rejected");
-
-        if (failed.length > 0) {
-          console.error("Some API keys failed to save:", failed);
-          showAlert(`Saved locally. ${failed.length} provider(s) failed to sync to cloud.`, {
-            type: "warning",
-            duration: 5000,
-          });
-        } else {
-          showAlert("API keys saved successfully", {
-            type: "success",
-            duration: 3000,
-          });
-        }
-      } else {
-        showAlert("API keys saved locally", {
-          type: "success",
-          duration: 3000,
-        });
+        const metadata = await saveProvider(apiBaseUrl, authToken, provider, settings);
+        setConfig(prev => ({ ...prev, [provider]: metadata }));
+        setSaved(prev => ({ ...prev, [provider]: metadata }));
       }
-    } catch (err) {
-      console.error("Failed to save API keys:", err);
-      showAlert("Failed to save API keys", {
+      setShowKeys({});
+      showAlert("Settings saved", { type: "success" });
+    } catch {
+      showAlert("Could not save settings. Check the connection and enter a new key for a changed provider URL.", {
         type: "error",
-        duration: 5000,
       });
     } finally {
       setSaving(false);
@@ -490,13 +397,11 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
   };
 
   const handleClearProvider = (provider: string) => {
-    if (provider === "lemonade") {
-      setLemonadeStatus(null);
-    }
-    updateConfig(prev => {
-      const newConfig = { ...prev };
-      delete newConfig[provider];
-      return newConfig;
+    setConfig(prev => {
+      const next = { ...prev };
+      if (saved[provider]) next[provider] = saved[provider];
+      else delete next[provider];
+      return next;
     });
   };
 
@@ -508,16 +413,7 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
     }));
   };
 
-  const hasUnsavedChanges = () => {
-    if (!isClient || typeof window === "undefined") return false;
-    const savedConfig = localStorage.getItem("morphik_api_keys");
-    if (!savedConfig) return Object.keys(config).length > 0;
-    try {
-      return JSON.stringify(config) !== savedConfig;
-    } catch {
-      return true;
-    }
-  };
+  const hasUnsavedChanges = () => JSON.stringify(config) !== JSON.stringify(saved);
 
   return (
     <div className="h-full">
@@ -525,12 +421,6 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
         <div className="p-4">
           {activeSettingsTab === "api-keys" && (
             <>
-              <div className="mb-4">
-                <p className="text-sm text-muted-foreground">
-                  Configure API keys for different AI providers. Your keys are stored securely in your browser.
-                </p>
-              </div>
-
               <div className="grid gap-6">
                 {PROVIDERS.map(provider => (
                   <Card key={provider.id}>
@@ -590,7 +480,13 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
                               <Input
                                 id={fieldKey}
                                 type={field.type === "password" && !showKeys[fieldKey] ? "password" : "text"}
-                                placeholder={field.placeholder}
+                                disabled={loading || saving}
+                                autoComplete="off"
+                                placeholder={
+                                  field.key === "apiKey" && config[provider.id]?.configured
+                                    ? "Configured"
+                                    : field.placeholder
+                                }
                                 value={isClient ? (config[provider.id]?.[field.key] as string) || "" : ""}
                                 onChange={e => handleFieldChange(provider.id, field.key, e.target.value)}
                                 className="pr-10"
@@ -650,7 +546,7 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
 
                       {isClient &&
                         config[provider.id] &&
-                        Object.keys(config[provider.id]).some(k => config[provider.id][k]) && (
+                        JSON.stringify(config[provider.id]) !== JSON.stringify(saved[provider.id]) && (
                           <Button
                             variant="outline"
                             size="sm"
@@ -658,7 +554,7 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
                             className="text-red-600 hover:text-red-700"
                           >
                             <Trash2 className="mr-1 h-3.5 w-3.5" />
-                            Clear {provider.name} Configuration
+                            Discard changes
                           </Button>
                         )}
                     </CardContent>
@@ -678,7 +574,7 @@ export function SettingsSection({ authToken }: SettingsSectionProps) {
             </>
           )}
 
-          {activeSettingsTab === "models" && <ModelManager apiKeys={config} authToken={authToken} />}
+          {activeSettingsTab === "models" && <ModelManager apiKeys={saved} authToken={authToken} />}
         </div>
       </ScrollArea>
     </div>

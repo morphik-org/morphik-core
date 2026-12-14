@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { useMorphik } from "@/contexts/morphik-context";
-import { clearLocalConnectionFromStorage } from "@/lib/connection-utils";
 
 /**
  * Hook for managing connection state and clearing local connections
@@ -12,14 +11,8 @@ export function useConnectionManager() {
    * Clear the current connection
    */
   const clearConnection = useCallback(() => {
-    console.log("Clearing connection");
     updateConnectionUri("");
-
-    // Also clear from localStorage if it's local
-    if (isLocal) {
-      clearLocalConnectionFromStorage();
-    }
-  }, [updateConnectionUri, isLocal]);
+  }, [updateConnectionUri]);
 
   /**
    * Reset to default local connection

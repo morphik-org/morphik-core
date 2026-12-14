@@ -10,9 +10,6 @@ export interface ConnectionInfo {
   isSecure: boolean; // Whether using HTTPS
 }
 
-// Storage key for connection URI
-export const CONNECTION_URI_STORAGE_KEY = "morphik-connection-uri";
-
 /**
  * Determine if a URI is for local development
  */
@@ -44,7 +41,6 @@ export function parseConnectionUri(uri: string): ConnectionInfo {
   if (uri.includes("://morphik://")) {
     // Remove the leading protocol if someone entered https://morphik://...
     cleanUri = uri.replace(/^https?:\/\//, "");
-    console.warn("Cleaning malformed URI:", uri, "→", cleanUri);
   }
 
   // Check if it's already a morphik:// URI
@@ -154,36 +150,4 @@ export function createAuthHeaders(connection: ConnectionInfo, contentType?: stri
   }
 
   return headers;
-}
-
-/**
- * Clear stored connection URI if it's a local connection
- */
-export function clearLocalConnectionFromStorage(): void {
-  if (typeof window === "undefined") return;
-
-  try {
-    const stored = window.localStorage.getItem(CONNECTION_URI_STORAGE_KEY);
-    if (stored && isLocalUri(stored)) {
-      console.log("Clearing local connection from storage:", stored);
-      window.localStorage.removeItem(CONNECTION_URI_STORAGE_KEY);
-    }
-  } catch {
-    // Ignore errors
-  }
-}
-
-/**
- * Check if we should auto-clear local connections
- * Can be called on app startup or when switching between pages
- */
-export function shouldClearLocalConnection(): boolean {
-  if (typeof window === "undefined") return false;
-
-  try {
-    const stored = window.localStorage.getItem(CONNECTION_URI_STORAGE_KEY);
-    return stored ? isLocalUri(stored) : false;
-  } catch {
-    return false;
-  }
 }

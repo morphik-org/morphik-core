@@ -61,7 +61,7 @@ class LiteLLMEmbeddingModel(BaseEmbeddingModel):
             self._encoding = tiktoken.encoding_for_model(model_name_lower.split("/")[-1])
         except Exception:
             pass
-        logger.info(f"Initialized LiteLLM embedding model with model_key={model_key}, config={self.model_config}")
+        logger.info(f"Initialized LiteLLM embedding model with model_key={model_key}")
 
     def _truncate_to_token_limit(self, texts: List[str]) -> Tuple[List[str], List[int]]:
         """Cut inputs over the OpenAI per-input token limit so one chunk can't fail the batch.
@@ -145,8 +145,8 @@ class LiteLLMEmbeddingModel(BaseEmbeddingModel):
 
             return embeddings
         except Exception as e:
-            logger.error(f"Error generating embeddings with LiteLLM: {e}")
-            raise
+            logger.error("Error generating embeddings with LiteLLM (%s)", type(e).__name__)
+            raise RuntimeError("Embedding provider call failed") from None
 
     async def embed_query(self, text: str) -> List[float]:
         """

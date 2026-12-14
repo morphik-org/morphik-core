@@ -12,6 +12,7 @@ except ImportError:
 from pydantic import BaseModel
 
 from core.config import get_settings
+from core.model_credentials import public_config
 from core.models.completion import CompletionRequest, CompletionResponse
 
 from .base_completion import BaseCompletionModel
@@ -271,7 +272,7 @@ class LiteLLMCompletionModel(BaseCompletionModel):
 
         logger.info(
             f"Initialized LiteLLM completion model with model_key={model_key}, "
-            f"config={self.model_config}, is_ollama_direct={self.is_ollama}"
+            f"is_ollama_direct={self.is_ollama}"
         )
 
     @staticmethod
@@ -339,7 +340,7 @@ class LiteLLMCompletionModel(BaseCompletionModel):
             )
 
         except Exception as e:
-            logger.error(f"Error using Ollama for structured output: {e}")
+            logger.error("Error using Ollama for structured output (%s)", type(e).__name__)
             # Fall back to standard completion if structured output fails
             logger.warning("Falling back to standard Ollama completion without structured output")
             return None
@@ -411,7 +412,7 @@ class LiteLLMCompletionModel(BaseCompletionModel):
             )
 
         except Exception as e:
-            logger.error(f"Error using instructor with LiteLLM: {e}")
+            logger.error("Error using instructor with LiteLLM (%s)", type(e).__name__)
             # Fall back to standard completion if instructor fails
             logger.warning("Falling back to standard LiteLLM completion without structured output")
             return None
@@ -464,7 +465,7 @@ class LiteLLMCompletionModel(BaseCompletionModel):
             )
 
         except Exception as e:
-            logger.error(f"Error during direct Ollama call: {e}")
+            logger.error("Error during direct Ollama call (%s)", type(e).__name__)
             raise
 
     async def _handle_standard_litellm(
@@ -510,8 +511,11 @@ class LiteLLMCompletionModel(BaseCompletionModel):
             if key not in ["model", "model_name"]:
                 model_params[key] = value
 
-        logger.debug(f"Calling LiteLLM with params: {model_params}")
-        response = await litellm.acompletion(**model_params)
+        try:
+            response = await litellm.acompletion(**model_params)
+        except Exception as exc:
+            logger.error("Provider call failed (%s)", type(exc).__name__)
+            raise ValueError("Provider call failed") from None
 
         return CompletionResponse(
             completion=response.choices[0].message.content,
@@ -567,13 +571,20 @@ class LiteLLMCompletionModel(BaseCompletionModel):
             if key not in ["model", "model_name"]:
                 model_params[key] = value
 
-        logger.debug(f"Calling LiteLLM streaming with params: {model_params}")
-        response = await litellm.acompletion(**model_params)
+        try:
+            response = await litellm.acompletion(**model_params)
+        except Exception as exc:
+            logger.error("Provider call failed (%s)", type(exc).__name__)
+            raise ValueError("Provider call failed") from None
 
         # Stream the response chunks
-        async for chunk in response:
-            if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
-                yield chunk.choices[0].delta.content
+        try:
+            async for chunk in response:
+                if chunk.choices and chunk.choices[0].delta and chunk.choices[0].delta.content:
+                    yield chunk.choices[0].delta.content
+        except Exception as exc:
+            logger.error("Provider stream failed (%s)", type(exc).__name__)
+            raise ValueError("Provider stream failed") from None
 
     async def _handle_streaming_ollama(
         self,
@@ -618,7 +629,7 @@ class LiteLLMCompletionModel(BaseCompletionModel):
                     yield chunk["message"]["content"]
 
         except Exception as e:
-            logger.error(f"Error during direct Ollama streaming call: {e}")
+            logger.error("Error during direct Ollama streaming call (%s)", type(e).__name__)
             raise
 
     async def complete(self, request: CompletionRequest) -> Union[CompletionResponse, AsyncGenerator[str, None]]:
@@ -634,13 +645,21 @@ class LiteLLMCompletionModel(BaseCompletionModel):
         """
         # Use llm_config from request if provided, otherwise use instance config
         if request.llm_config:
-            if "model" in request.llm_config:
+            if "model" in request.llm_config or "model_name" in request.llm_config:
                 # User is switching models entirely - use their config as-is
                 # to avoid inheriting provider-specific settings (e.g., api_base)
                 model_config = request.llm_config
             else:
                 # User is just tweaking settings (e.g., temperature) - merge with defaults
                 # so the model name is preserved
+                if public_config(self.model_config) != self.model_config:
+                    # A partial request must not redirect a registered credential.
+                    allowed = {
+                        "temperature", "max_tokens", "top_p", "top_k", "frequency_penalty",
+                        "presence_penalty", "stop", "seed", "reasoning_effort", "timeout",
+                    }
+                    if request.llm_config.keys() - allowed:
+                        raise ValueError("Only generation options can override saved settings")
                 model_config = {**self.model_config, **request.llm_config}
             # Check both "model" and "model_name" keys for Ollama detection
             model_id = model_config.get("model", model_config.get("model_name", ""))

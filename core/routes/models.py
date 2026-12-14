@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from core.auth_utils import verify_token
 from core.config import get_settings
+from core.model_credentials import public_config, public_url, resolve_selection
 from core.models.auth import AuthContext
 from core.models.model_config import ModelConfig
 from core.services_init import document_service
@@ -39,6 +40,22 @@ def get_user_and_app_id(auth: AuthContext) -> tuple[str, str]:
     return user_id, app_id
 
 
+async def resolve_model_config(selection, auth: AuthContext):
+    if selection and "registered_model" in selection:
+        key = selection["registered_model"]
+        if set(selection) != {"registered_model"} or not isinstance(key, str):
+            raise HTTPException(400, "Invalid registered model selection")
+        config = get_settings().REGISTERED_MODELS.get(key)
+        if not config or "embedding" in key.lower():
+            raise HTTPException(404, "Registered model not found")
+        return {**config, "model": config.get("model_name", key)}
+    if not selection or not {"saved_model_id", "saved_provider"}.intersection(selection):
+        return selection
+    user_id, app_id = get_user_and_app_id(auth)
+    records = await document_service.db.get_model_configs(user_id=user_id, app_id=app_id)
+    return resolve_selection(selection, records)
+
+
 class SaveModelRequest(BaseModel):
     """Request to save a custom model."""
 
@@ -64,6 +81,7 @@ class ModelResponse(BaseModel):
     config: Dict
     created_at: str
     updated_at: str
+    supports_saved_model_id: bool = True
 
 
 @router.post("/models", response_model=ModelResponse)
@@ -74,6 +92,9 @@ async def save_model(
     """Save a custom model configuration."""
     try:
         user_id, app_id = get_user_and_app_id(auth)
+
+        if public_config(request.config) != request.config:
+            raise HTTPException(400, "Keep credentials in the provider settings")
 
         # Create a unique ID for this model
         model_id = str(uuid.uuid4())
@@ -134,8 +155,8 @@ async def save_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error saving model: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error saving model (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Model configuration operation failed") from None
 
 
 @router.get("/models/custom", response_model=List[ModelResponse])
@@ -159,7 +180,7 @@ async def list_custom_models(
                             id=model.get("id", ""),
                             name=model.get("name", ""),
                             provider=model.get("provider", ""),
-                            config=model.get("config", {}),
+                            config=public_config(model.get("config", {})),
                             created_at=config.created_at.isoformat(),
                             updated_at=config.updated_at.isoformat(),
                         )
@@ -168,8 +189,8 @@ async def list_custom_models(
         return custom_models
 
     except Exception as e:
-        logger.error(f"Error listing custom models: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error listing custom models (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Model configuration operation failed") from None
 
 
 @router.delete("/models/{model_id}")
@@ -214,8 +235,8 @@ async def delete_model(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error deleting model: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error deleting model (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Model configuration operation failed") from None
 
 
 @router.post("/api-keys")
@@ -226,6 +247,13 @@ async def save_api_key(
     """Save API key for a provider."""
     try:
         user_id, app_id = get_user_and_app_id(auth)
+
+        if (
+            request.provider == "custom"
+            or request.api_key.strip() in ("", "***")
+            or (request.base_url and not public_url(request.base_url))
+        ):
+            raise HTTPException(400, "Invalid provider settings")
 
         # Create or update the config for this provider
         config_data = {
@@ -269,8 +297,8 @@ async def save_api_key(
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error saving API key: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error saving API key (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Model configuration operation failed") from None
 
 
 @router.get("/api-keys")
@@ -288,14 +316,15 @@ async def list_api_keys(
         api_keys = {}
         for config in configs:
             if config.provider != "custom":  # Skip custom models config
+                base_url = config.config_data.get("baseUrl")
                 api_keys[config.provider] = {
                     "apiKey": "***" if config.config_data.get("apiKey") else None,
-                    "baseUrl": config.config_data.get("baseUrl"),
+                    "baseUrl": base_url if isinstance(base_url, str) and public_url(base_url) else None,
                     "configured": bool(config.config_data.get("apiKey")),
                 }
 
         return api_keys
 
     except Exception as e:
-        logger.error(f"Error listing API keys: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.error("Error listing API keys (%s)", type(e).__name__)
+        raise HTTPException(status_code=500, detail="Model configuration operation failed") from None

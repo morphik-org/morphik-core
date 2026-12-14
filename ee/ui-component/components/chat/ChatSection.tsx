@@ -173,7 +173,6 @@ const ChatSection: React.FC<ChatSectionProps> = ({
 
     setLoadingFolders(true);
     try {
-      console.log(`Fetching folders from: ${apiBaseUrl}/folders/details`);
       const response = await fetch(`${apiBaseUrl}/folders/details`, {
         method: "POST",
         headers: {
@@ -229,7 +228,6 @@ const ChatSection: React.FC<ChatSectionProps> = ({
 
     setLoadingDocuments(true);
     try {
-      console.log(`Fetching documents from: ${apiBaseUrl}/documents/list_docs`);
       const response = await fetch(`${apiBaseUrl}/documents/list_docs`, {
         method: "POST",
         headers: {
@@ -315,7 +313,6 @@ const ChatSection: React.FC<ChatSectionProps> = ({
     // Define a function to handle data fetching
     const fetchData = async () => {
       if (authToken || apiBaseUrl.includes("localhost")) {
-        console.log("ChatSection: Fetching data with auth token:", !!authToken);
         await fetchFolders();
         await fetchDocuments();
       }
