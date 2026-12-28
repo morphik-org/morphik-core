@@ -934,9 +934,9 @@ class MultiVectorStore(BaseVectorStore):
 
         try:
             # Delete all chunks for the specified document with retry logic
-            query = f"DELETE FROM multi_vector_embeddings WHERE document_id = '{document_id}'"
+            query = "DELETE FROM multi_vector_embeddings WHERE document_id = %s"
             with self.get_connection() as conn:
-                conn.execute(query)
+                conn.execute(query, (document_id,))
                 conn.commit()
 
             logger.info(f"Deleted all chunks for document {document_id} from multi-vector store")
