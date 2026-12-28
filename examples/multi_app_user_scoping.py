@@ -23,10 +23,10 @@ folder_doc = app_folder.ingest_text(
 )
 print(f"Ingested document into folder: {folder_doc.external_id}")
 
-# Perform a query in the folder context
-folder_response = app_folder.query("What issues have been reported?", k=2)
-print("\nFolder Query Results:")
-print(folder_response.completion)
+# Search in the folder context
+folder_chunks = app_folder.retrieve_chunks("What issues have been reported?", k=2)
+print("\nFolder Search Results:")
+print([chunk.content for chunk in folder_chunks])
 
 # Get statistics for the folder
 folder_docs = app_folder.list_documents()
@@ -46,10 +46,10 @@ user_doc = user.ingest_text(
 )
 print(f"Ingested document as user: {user_doc.external_id}")
 
-# Query as this user
-user_response = user.query("What customer inquiries do we have?", k=2)
-print("\nUser Query Results:")
-print(user_response.completion)
+# Search as this user
+user_chunks = user.retrieve_chunks("What customer inquiries do we have?", k=2)
+print("\nUser Search Results:")
+print([chunk.content for chunk in user_chunks])
 
 # Get documents for this user
 user_docs = user.list_documents()
@@ -68,7 +68,7 @@ folder_user_doc = folder_user.ingest_text(
 )
 print(f"Ingested document as user in folder: {folder_user_doc.external_id}")
 
-# Query as this user in the folder context
-folder_user_response = folder_user.query("What high priority issues require attention?", k=2)
-print("\nFolder User Query Results:")
-print(folder_user_response.completion)
+# Search as this user in the folder context
+folder_user_chunks = folder_user.retrieve_chunks("What high priority issues require attention?", k=2)
+print("\nFolder User Search Results:")
+print([chunk.content for chunk in folder_user_chunks])

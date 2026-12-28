@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from morphik.sync import Morphik
-from pydantic import BaseModel, Field
 
 # Set to your local Morphik server - use localhost by default
 # Default client connects to localhost:8000 automatically
@@ -18,11 +17,6 @@ pytestmark = pytest.mark.skipif(
 
 # Get the test files directory
 TEST_DOCS_DIR = Path(__file__).parent / "test_docs"
-
-
-class StructuredOutputSchema(BaseModel):
-    summary: str = Field(..., description="A short summary of the input text")
-    key_points: list[str] = Field(..., description="A list of key points from the text")
 
 
 class TestMorphik:
@@ -314,124 +308,3 @@ class TestMorphik:
 
         # Clean up
         db.delete_document(doc.external_id)
-
-    def test_query_endpoint(self, db):
-        """Test the query endpoint for RAG capabilities"""
-        # First ingest a document
-        doc = db.ingest_text(
-            content="Artificial intelligence and machine learning are transforming industries worldwide. "
-            "AI systems can now process natural language, recognize images, and make complex decisions.",
-            filename=f"test_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "sync_query_test", "category": "test"},
-        )
-
-        try:
-            # Wait for processing to complete
-            for _ in range(10):
-                status = db.get_document_status(doc.external_id)
-                if status.get("status") == "completed":
-                    break
-                time.sleep(2)
-
-            # Only proceed with test if document is processed
-            if status.get("status") == "completed":
-                # Test the query endpoint
-                response = db.query(
-                    query="What can AI systems do?",
-                    filters={"test_id": "sync_query_test"},
-                    k=1,
-                    temperature=0.7,
-                )
-
-                # Verify response
-                assert response.completion is not None
-                assert len(response.completion) > 0
-                assert len(response.sources) > 0
-                assert response.sources[0].document_id == doc.external_id
-
-        finally:
-            # Clean up
-            db.delete_document(doc.external_id)
-
-    def test_query_with_pydantic_schema(self, db):
-        """Test the query endpoint with a Pydantic schema for structured output."""
-        content = (
-            "Morphik is a platform for building AI applications. "
-            "It provides tools for data ingestion, retrieval, and generation. "
-            "Key features include vector search and reranking."
-        )
-        doc = db.ingest_text(
-            content=content,
-            filename=f"test_schema_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "sync_schema_pydantic_test"},
-        )
-
-        try:
-            db.wait_for_document_completion(doc.external_id, timeout_seconds=60)
-
-            response = db.query(
-                query="Summarize this document and list its key points.",
-                filters={"test_id": "sync_schema_pydantic_test"},
-                k=1,
-                schema=StructuredOutputSchema,
-            )
-
-            assert response.completion is not None
-            # With the updated model, completion should be the dictionary itself
-            assert isinstance(response.completion, dict)
-            output_data = response.completion
-            assert "summary" in output_data
-            assert "key_points" in output_data
-            assert isinstance(output_data["summary"], str)
-            assert isinstance(output_data["key_points"], list)
-
-        finally:
-            db.delete_document(doc.external_id)
-
-    def test_query_with_dict_schema(self, db):
-        """Test the query endpoint with a dictionary schema for structured output."""
-        content = "The capital of France is Paris. It is known for the Eiffel Tower."
-        doc = db.ingest_text(
-            content=content,
-            filename=f"test_schema_dict_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "sync_schema_dict_test"},
-        )
-
-        dict_schema = {
-            "type": "object",
-            "properties": {
-                "capital": {"type": "string", "description": "The capital city"},
-                "country": {"type": "string", "description": "The country name"},
-                "landmark": {"type": "string", "description": "A famous landmark"},
-            },
-            "required": ["capital", "country"],
-        }
-
-        try:
-            db.wait_for_document_completion(doc.external_id, timeout_seconds=60)
-
-            response = db.query(
-                query="Extract the capital, country, and a landmark.",
-                filters={"test_id": "sync_schema_dict_test"},
-                k=1,
-                schema=dict_schema,
-            )
-
-            assert response.completion is not None
-            # With the updated model, completion should be the dictionary itself
-            assert isinstance(response.completion, dict)
-            output_data = response.completion
-            assert "capital" in output_data
-            assert "country" in output_data
-            # Landmark might not always be extracted, so check presence if required
-            if "landmark" in dict_schema.get("required", []):
-                assert "landmark" in output_data
-            # Allow None if not required and type is string
-            if "capital" not in dict_schema.get("required", []) and output_data.get("capital") is None:
-                pass  # Allow None for non-required string
-            else:
-                assert isinstance(output_data.get("capital"), str)
-            assert isinstance(output_data["country"], str)
-
-        finally:
-            db.delete_document(doc.external_id)

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from morphik.async_ import AsyncMorphik
-from pydantic import BaseModel, Field
 
 # Set to your local Morphik server - use localhost by default
 # Default client connects to localhost:8000 automatically
@@ -18,11 +17,6 @@ pytestmark = pytest.mark.skipif(
 
 # Get the test files directory
 TEST_DOCS_DIR = Path(__file__).parent / "test_docs"
-
-
-class StructuredOutputSchema(BaseModel):
-    summary: str = Field(..., description="A short summary of the input text")
-    key_points: list[str] = Field(..., description="A list of key points from the text")
 
 
 class TestAsyncMorphik:
@@ -330,128 +324,3 @@ class TestAsyncMorphik:
 
         # Clean up
         await db.delete_document(doc.external_id)
-
-    @pytest.mark.asyncio
-    async def test_query_endpoint(self, db):
-        """Test the query endpoint for RAG capabilities"""
-        # First ingest a document
-        doc = await db.ingest_text(
-            content="Artificial intelligence and machine learning are transforming industries worldwide. "
-            "AI systems can now process natural language, recognize images, and make complex decisions.",
-            filename=f"test_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "async_query_test", "category": "test"},
-        )
-
-        try:
-            # Wait for processing to complete
-            for _ in range(10):
-                status = await db.get_document_status(doc.external_id)
-                if status.get("status") == "completed":
-                    break
-                await asyncio.sleep(2)
-
-            # Only proceed with test if document is processed
-            if status.get("status") == "completed":
-                # Test the query endpoint
-                response = await db.query(
-                    query="What can AI systems do?",
-                    filters={"test_id": "async_query_test"},
-                    k=1,
-                    temperature=0.7,
-                )
-
-                # Verify response
-                assert response.completion is not None
-                assert len(response.completion) > 0
-                assert len(response.sources) > 0
-                assert response.sources[0].document_id == doc.external_id
-
-        finally:
-            # Clean up
-            await db.delete_document(doc.external_id)
-
-    @pytest.mark.asyncio
-    async def test_query_with_pydantic_schema(self, db):
-        """Test the query endpoint with a Pydantic schema for structured output (async)."""
-        content = (
-            "Morphik async client supports coroutines. "
-            "It uses httpx for async requests. "
-            "Key features include non-blocking IO."
-        )
-        doc = await db.ingest_text(
-            content=content,
-            filename=f"test_schema_async_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "async_schema_pydantic_test"},
-        )
-
-        try:
-            await db.wait_for_document_completion(doc.external_id, timeout_seconds=60)
-
-            response = await db.query(
-                query="Summarize this async document and list key points.",
-                filters={"test_id": "async_schema_pydantic_test"},
-                k=1,
-                schema=StructuredOutputSchema,
-            )
-
-            assert response.completion is not None
-            # Expect completion to be the dictionary itself
-            assert isinstance(response.completion, dict)
-            output_data = response.completion
-            assert "summary" in output_data
-            assert "key_points" in output_data
-            assert isinstance(output_data["summary"], str)
-            assert isinstance(output_data["key_points"], list)
-
-        finally:
-            await db.delete_document(doc.external_id)
-
-    @pytest.mark.asyncio
-    async def test_query_with_dict_schema(self, db):
-        """Test the query endpoint with a dict schema for structured output (async)."""
-        content = "Asyncio provides infrastructure for writing single-threaded concurrent code."
-        doc = await db.ingest_text(
-            content=content,
-            filename=f"test_schema_dict_async_{uuid.uuid4().hex[:8]}.txt",
-            metadata={"test_id": "async_schema_dict_test"},
-        )
-
-        dict_schema = {
-            "type": "object",
-            "properties": {
-                "topic": {"type": "string", "description": "The main topic"},
-                "feature": {"type": "string", "description": "A key feature"},
-            },
-            "required": ["topic"],
-        }
-
-        try:
-            await db.wait_for_document_completion(doc.external_id, timeout_seconds=60)
-
-            response = await db.query(
-                query="Extract the topic and a feature.",
-                filters={"test_id": "async_schema_dict_test"},
-                k=1,
-                schema=dict_schema,
-            )
-
-            assert response.completion is not None
-            # Expect completion to be the dictionary itself
-            assert isinstance(response.completion, dict)
-            output_data = response.completion
-            assert "topic" in output_data
-            # Allow None if not required and type is string
-            if "feature" in dict_schema.get("required", []):
-                assert "feature" in output_data
-            elif output_data.get("feature") is None:
-                pass  # Allow None for non-required string
-            else:
-                assert isinstance(output_data.get("feature"), str)
-
-            if "topic" not in dict_schema.get("required", []) and output_data.get("topic") is None:
-                pass  # Allow None for non-required string
-            else:
-                assert isinstance(output_data.get("topic"), str)
-
-        finally:
-            await db.delete_document(doc.external_id)

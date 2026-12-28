@@ -13,16 +13,7 @@ from PIL import Image
 from PIL.Image import Image as PILImage
 from pydantic import BaseModel, Field
 
-from .models import ChunkSource  # Prompt override models
-from .models import (
-    ChunkResult,
-    CompletionResponse,
-    Document,
-    DocumentQueryResponse,
-    DocumentResult,
-    IngestTextRequest,
-    QueryPromptOverrides,
-)
+from .models import ChunkResult, ChunkSource, Document, DocumentQueryResponse, DocumentResult, IngestTextRequest
 
 
 class FinalChunkResult(BaseModel):
@@ -270,70 +261,6 @@ class _MorphikClientLogic:
 
         form_data["ingestion_options"] = json.dumps(options)
         return form_data
-
-    def _prepare_query_request(
-        self,
-        query: str,
-        filters: Optional[Dict[str, Any]],
-        k: int,
-        min_score: float,
-        max_tokens: Optional[int],
-        temperature: Optional[float],
-        use_colpali: bool,
-        prompt_overrides: Optional[Union[QueryPromptOverrides, Dict[str, Any]]],
-        folder_name: Optional[Union[str, List[str]]],
-        folder_depth: Optional[int],
-        end_user_id: Optional[str],
-        use_reranking: Optional[bool] = None,  # Add missing parameter
-        chat_id: Optional[str] = None,
-        schema: Optional[Union[Type[BaseModel], Dict[str, Any]]] = None,
-        llm_config: Optional[Dict[str, Any]] = None,
-        padding: int = 0,
-    ) -> Dict[str, Any]:
-        """Prepare request for query endpoint"""
-        # Convert prompt_overrides to dict if it's a model
-        if prompt_overrides and isinstance(prompt_overrides, QueryPromptOverrides):
-            prompt_overrides = prompt_overrides.model_dump(exclude_none=True)
-
-        payload = {
-            "query": query,
-            "filters": filters,
-            "k": k,
-            "min_score": min_score,
-            "max_tokens": max_tokens,
-            "temperature": temperature,
-            "use_colpali": use_colpali,
-            "use_reranking": use_reranking,  # Add to payload
-            "prompt_overrides": prompt_overrides,
-        }
-        if folder_name:
-            payload["folder_name"] = folder_name
-        if folder_depth is not None:
-            payload["folder_depth"] = folder_depth
-        if end_user_id:
-            payload["end_user_id"] = end_user_id
-        if chat_id:
-            payload["chat_id"] = chat_id
-        if llm_config:
-            payload["llm_config"] = llm_config
-        if padding > 0:
-            payload["padding"] = padding
-
-        # Add schema to payload if provided
-        if schema:
-            # If schema is a Pydantic model class, serialize it to a JSON schema dict
-            if isinstance(schema, type) and issubclass(schema, BaseModel):
-                payload["schema"] = schema.model_json_schema()
-            elif isinstance(schema, dict):
-                # Basic check if it looks like a JSON schema (has 'properties' or 'type')
-                if "properties" not in schema and "type" not in schema:
-                    raise ValueError("Provided schema dictionary does not look like a valid JSON schema")
-                payload["schema"] = schema
-            else:
-                raise TypeError("schema must be a Pydantic model type or a dictionary representing a JSON schema")
-
-        # Filter out None values before sending
-        return {k_p: v_p for k_p, v_p in payload.items() if v_p is not None}
 
     def _prepare_retrieve_chunks_request(
         self,
@@ -611,10 +538,6 @@ class _MorphikClientLogic:
     def _parse_document_response(self, response_json: Dict[str, Any]) -> Document:
         """Parse document response"""
         return Document(**response_json)
-
-    def _parse_completion_response(self, response_json: Dict[str, Any]) -> CompletionResponse:
-        """Parse completion response"""
-        return CompletionResponse(**response_json)
 
     def _parse_document_list_response(self, response_json: List[Dict[str, Any]]) -> List[Document]:
         """Parse document list response"""

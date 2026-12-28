@@ -1,9 +1,7 @@
 import logging
 from io import BytesIO, IOBase
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Type, TypeVar, Union
-
-from pydantic import BaseModel
+from typing import Any, Callable, Dict, List, Optional, TypeVar, Union
 
 from ._internal import FinalChunkResult
 
@@ -204,59 +202,6 @@ class _ScopedOperationsMixin:
             "retrieve/docs",
             data=payload,
             parser=self._logic._parse_document_result_list_response,
-        )
-
-    def _scoped_query(
-        self,
-        *,
-        query: str,
-        filters: Optional[Dict[str, Any]],
-        k: int,
-        min_score: float,
-        max_tokens: Optional[int],
-        temperature: Optional[float],
-        use_colpali: bool,
-        prompt_overrides: Optional[Dict[str, Any]],
-        folder_name: Optional[Union[str, List[str]]],
-        folder_depth: Optional[int],
-        end_user_id: Optional[str],
-        use_reranking: Optional[bool],
-        chat_id: Optional[str],
-        schema: Optional[Union[Type[BaseModel], Dict[str, Any]]],
-        llm_config: Optional[Dict[str, Any]],
-        padding: int,
-    ):
-        payload = self._logic._prepare_query_request(
-            query,
-            filters,
-            k,
-            min_score,
-            max_tokens,
-            temperature,
-            use_colpali,
-            prompt_overrides,
-            folder_name,
-            folder_depth,
-            end_user_id,
-            use_reranking,
-            chat_id,
-            schema,
-            llm_config,
-            padding,
-        )
-
-        if schema:
-            if isinstance(schema, type) and issubclass(schema, BaseModel):
-                payload["schema"] = schema.model_json_schema()
-            else:
-                payload["schema"] = schema
-            payload["query"] = f"{payload['query']}\nReturn the answer in JSON format according to the required schema."
-
-        return self._execute_scoped_operation(
-            "POST",
-            "query",
-            data=payload,
-            parser=self._logic._parse_completion_response,
         )
 
     # ------------------------------------------------------------------

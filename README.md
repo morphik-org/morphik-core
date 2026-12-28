@@ -76,10 +76,10 @@ morphik = Morphik("<your-morphik-uri>")
 morphik.ingest_file("path/to/your/super/complex/file.pdf")
 ```
 
-Similarly, searching and querying your data is easy too:
+Similarly, searching your data is easy too:
 
 ```python
-morphik.query("What's the height of screw 14-A in the chair assembly instructions?")
+morphik.retrieve_chunks("What's the height of screw 14-A in the chair assembly instructions?")
 ```
 
 ### Morphik Console

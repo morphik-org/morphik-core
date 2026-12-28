@@ -27,7 +27,6 @@ from ._shared import (
     merge_folders,
     normalize_additional_folders,
 )
-from .models import CompletionResponse  # Prompt override models
 from .models import (
     AppStorageUsageResponse,
     ChunkSource,
@@ -45,7 +44,6 @@ from .models import (
     LogResponse,
     MigrationDocumentResult,
     MigrationResult,
-    QueryPromptOverrides,
     RequeueIngestionJob,
     RequeueIngestionResponse,
     Summary,
@@ -230,47 +228,6 @@ class _ScopedClientOps:
             folder_depth=folder_depth,
             end_user_id=self._scope_end_user_id(),
             use_reranking=use_reranking,
-        )
-
-    def query(
-        self,
-        query: str,
-        filters: Optional[Dict[str, Any]] = None,
-        k: int = 4,
-        min_score: float = 0.0,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        use_colpali: bool = True,
-        use_reranking: Optional[bool] = None,
-        prompt_overrides: Optional[Union[QueryPromptOverrides, Dict[str, Any]]] = None,
-        additional_folders: Optional[List[str]] = None,
-        folder_depth: Optional[int] = None,
-        schema: Optional[Union[Type[BaseModel], Dict[str, Any]]] = None,
-        chat_id: Optional[str] = None,
-        llm_config: Optional[Dict[str, Any]] = None,
-        padding: int = 0,
-    ) -> CompletionResponse:
-        """
-        Generate completion using relevant chunks as context within this scope.
-        """
-        effective_folder = self._merge_folders(additional_folders)
-        return self._client._scoped_query(
-            query=query,
-            filters=filters,
-            k=k,
-            min_score=min_score,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            use_colpali=use_colpali,
-            prompt_overrides=prompt_overrides,
-            folder_name=effective_folder,
-            folder_depth=folder_depth,
-            end_user_id=self._scope_end_user_id(),
-            use_reranking=use_reranking,
-            chat_id=chat_id,
-            schema=schema,
-            llm_config=llm_config,
-            padding=padding,
         )
 
     def list_documents(
@@ -1205,67 +1162,6 @@ class Morphik(_ScopedOperationsMixin):
             folder_depth=folder_depth,
             end_user_id=None,
             use_reranking=use_reranking,
-        )
-
-    def query(
-        self,
-        query: str,
-        filters: Optional[Dict[str, Any]] = None,
-        k: int = 4,
-        min_score: float = 0.0,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        use_colpali: bool = True,
-        use_reranking: Optional[bool] = None,  # Add missing parameter
-        prompt_overrides: Optional[Union[QueryPromptOverrides, Dict[str, Any]]] = None,
-        folder_name: Optional[Union[str, List[str]]] = None,
-        folder_depth: Optional[int] = None,
-        chat_id: Optional[str] = None,
-        schema: Optional[Union[Type[BaseModel], Dict[str, Any]]] = None,
-        llm_config: Optional[Dict[str, Any]] = None,
-        padding: int = 0,
-    ) -> CompletionResponse:
-        """
-        Generate completion using relevant chunks as context.
-
-        Args:
-            query: Query text
-            filters: Optional metadata filters
-            k: Number of chunks to use as context (default: 4)
-            min_score: Minimum similarity threshold (default: 0.0)
-            max_tokens: Maximum tokens in completion
-            temperature: Model temperature
-            use_colpali: Whether to use ColPali-style embedding model to generate the completion
-                (only works for documents ingested with `use_colpali=True`)
-            use_reranking: Whether to use reranking
-            prompt_overrides: Optional customizations for entity extraction, resolution, and query prompts
-                Either a QueryPromptOverrides object or a dictionary with the same structure
-            folder_name: Optional folder name to further scope operations
-            folder_depth: Optional folder scope depth (None/0 exact, -1 descendants, n>0 include up to n levels)
-            schema: Optional schema for structured output, can be a Pydantic model or a JSON schema dict
-            llm_config: Optional LiteLLM-compatible model configuration (e.g., model name, API key, base URL)
-            padding: Number of additional chunks/pages to retrieve before and after matched chunks (ColPali only, default: 0)
-        Returns:
-            CompletionResponse
-
-        """
-        return self._scoped_query(
-            query=query,
-            filters=filters,
-            k=k,
-            min_score=min_score,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            use_colpali=use_colpali,
-            prompt_overrides=prompt_overrides,
-            folder_name=folder_name,
-            folder_depth=folder_depth,
-            end_user_id=None,
-            use_reranking=use_reranking,
-            chat_id=chat_id,
-            schema=schema,
-            llm_config=llm_config,
-            padding=padding,
         )
 
     def list_documents(

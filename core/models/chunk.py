@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -18,6 +18,14 @@ class DocumentChunk(BaseModel):
     score: float = 0.0
 
     model_config = {"arbitrary_types_allowed": True}
+
+
+class ChunkSource(BaseModel):
+    """Identifies a chunk by document and position"""
+
+    document_id: str
+    chunk_number: int
+    score: Optional[float] = None
 
 
 class Chunk(BaseModel):

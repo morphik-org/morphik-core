@@ -16,7 +16,6 @@ The framework evaluates RAG systems on 45 carefully curated questions from TLDC 
 - **`questions_and_answers.csv`** - 45 golden questions and answers
 - **`docs/`** - Financial documents (NVIDIA 10-Q, Palantir investor presentation, JPMorgan midyear report)
 - **`base_eval.py`** - Abstract base class for RAG evaluators
-- **`morphik_eval.py`** - Morphik system implementation
 - **`openai_eval.py`** - OpenAI baseline example
 - **`evaluate.py`** - LLM judge for binary evaluation
 - **`analyze_eval.py`** - Results analysis utility
@@ -26,26 +25,24 @@ The framework evaluates RAG systems on 45 carefully curated questions from TLDC 
 ### 1. Run Evaluation
 
 ```bash
-# Run Morphik evaluation
-python morphik_eval.py
-
-# Results saved to: morphik_results.csv
+# Run the OpenAI baseline
+python openai_eval.py
 ```
 
 ### 2. Judge Results
 
 ```bash
 # Evaluate system answers against golden answers
-python evaluate.py morphik_results.csv
+python evaluate.py results.csv
 
-# Creates: morphik_results_judged.csv
+# Creates: results_judged.csv
 ```
 
 ### 3. Analyze Results
 
 ```bash
 # Simple accuracy analysis
-python analyze_eval.py morphik_results_judged.csv
+python analyze_eval.py results_judged.csv
 
 # With custom golden answers file
 python analyze_eval.py results.csv --golden my_questions.csv

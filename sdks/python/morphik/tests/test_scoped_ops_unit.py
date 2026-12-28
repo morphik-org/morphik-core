@@ -877,35 +877,6 @@ def test_folder_depth_on_retrieve_docs_sync():
         client.close()
 
 
-def test_folder_depth_on_query_sync():
-    """Test folder_depth parameter on query."""
-    client, calls = _make_sync_client()
-    try:
-        # Add mock for query
-        original_request = client._request
-
-        def mock_request(method, endpoint, data=None, files=None, params=None):
-            calls.append({"method": method, "endpoint": endpoint, "data": data, "params": params})
-            if endpoint == "query":
-                return {
-                    "completion": "test",
-                    "sources": [],
-                    "usage": {"input_tokens": 10, "output_tokens": 5},
-                }
-            return original_request(method, endpoint, data, files, params)
-
-        client._request = mock_request
-
-        folder = Folder(client, "docs", full_path="/team/docs")
-        folder.query(query="What is X?", folder_depth=2)
-
-        query_call = calls.pop()
-        assert query_call["data"]["folder_name"] == "/team/docs"
-        assert query_call["data"]["folder_depth"] == 2
-    finally:
-        client.close()
-
-
 def test_folder_additional_folders_combines_with_full_path():
     """Test that additional_folders combines correctly with folder's full_path."""
     client, calls = _make_sync_client()

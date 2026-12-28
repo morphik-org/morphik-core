@@ -15,7 +15,7 @@ from fastapi import Depends, FastAPI, Form, Header, HTTPException, Query, Reques
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware  # Import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -31,19 +31,15 @@ from core.auth_utils import (
 from core.config import get_settings
 from core.database.postgres_database import InvalidMetadataFilterError
 from core.dependencies import get_optional_redis_pool, get_redis_pool
-from core.limits_utils import check_and_increment_limits
 from core.logging_config import setup_logging
 from core.middleware.profiling import ProfilingMiddleware
 from core.model_credentials import public_config
 from core.models.auth import AuthContext
 from core.models.chat import ChatMessage
-from core.models.completion import CompletionResponse
 from core.models.documents import ChunkResult, Document, DocumentResult, GroupedChunkResponse
-from core.models.prompts import validate_prompt_overrides_with_http_exception
 from core.models.request import (
     BatchChunksRequest,
     BatchDocumentsRequest,
-    CompletionQueryRequest,
     GenerateUriRequest,
     RetrieveRequest,
     SearchDocumentsRequest,
@@ -55,7 +51,6 @@ from core.routes.health import router as health_router
 from core.routes.ingest import router as ingest_router
 from core.routes.logs import router as logs_router  # noqa: E402 – import after FastAPI app
 from core.routes.migrate import router as migrate_router
-from core.routes.models import resolve_model_config
 from core.routes.models import router as models_router
 from core.routes.usage import router as usage_router
 from core.routes.v2 import router as v2_router
@@ -188,7 +183,9 @@ app = FastAPI(lifespan=lifespan)
 async def validation_error(request: Request, exc: RequestValidationError):
     # A missing field can echo the entire input, including unrelated credentials.
     path = request.scope.get("path", "").rstrip("/")
-    if path in {"/models", "/api-keys", "/local/generate_uri", "/cloud/generate_uri", "/query"} or path.endswith("/auth/finalize"):
+    if path in {"/models", "/api-keys", "/local/generate_uri", "/cloud/generate_uri"} or path.endswith(
+        "/auth/finalize"
+    ):
         return JSONResponse(status_code=422, content={"detail": "Invalid request parameters"})
     return await request_validation_exception_handler(request, exc)
 
@@ -646,218 +643,6 @@ async def batch_get_chunks(request: BatchChunksRequest, auth: AuthContext = Depe
         raise HTTPException(status_code=403, detail=str(e))
 
 
-@app.post("/query", response_model=CompletionResponse)
-async def query_completion(
-    request: CompletionQueryRequest,
-    auth: AuthContext = Depends(verify_token),
-    redis: arq.ArqRedis = Depends(get_redis_pool),
-):
-    """Generate completion using relevant chunks as context."""
-    # Image queries not supported for completion
-    if request.query_image:
-        raise HTTPException(
-            status_code=400,
-            detail="Image queries are not supported for completion. Use /retrieve/chunks instead.",
-        )
-
-    # Text query is required for completion
-    if not request.query:
-        raise HTTPException(
-            status_code=400,
-            detail="A text query is required for completion.",
-        )
-
-    # Initialize performance tracker
-    perf = PerformanceTracker(f"Query: '{request.query[:50]}...'")
-
-    # Prepare telemetry metadata
-    meta = telemetry.query_metadata(None, request=request)  # type: ignore[arg-type]
-    token_est = len(request.query.split()) if isinstance(request.query, str) else 0
-
-    try:
-        # Validate prompt overrides before proceeding
-        perf.start_phase("prompt_validation")
-        if request.prompt_overrides:
-            validate_prompt_overrides_with_http_exception(request.prompt_overrides, operation_type="query")
-
-        # Chat history retrieval
-        perf.start_phase("chat_history_retrieval")
-        history_key = None
-        history: List[Dict[str, Any]] = []
-        if request.chat_id:
-            history_key = f"chat:{request.chat_id}"
-            stored = await redis.get(history_key)
-            if stored:
-                try:
-                    history = json.loads(stored)
-                except Exception:
-                    history = []
-            else:
-                db_hist = await document_service.db.get_chat_history(request.chat_id, auth.user_id, auth.app_id)
-                if db_hist:
-                    history = db_hist
-
-            history.append(
-                {
-                    "role": "user",
-                    "content": request.query,
-                    "timestamp": datetime.now(UTC).isoformat(),
-                }
-            )
-
-        # Check query limits if in cloud mode
-        perf.start_phase("limits_check")
-        if settings.MODE == "cloud" and auth.user_id:
-            # Check limits before proceeding
-            await check_and_increment_limits(auth, "query", 1)
-
-        # Main query processing
-        perf.start_phase("document_service_query")
-
-        # Debug log for inline citations
-        logger.debug(f"Query request - inline_citations: {request.inline_citations}")
-
-        try:
-            result = await document_service.query(
-                request.query,
-                auth,
-                request.filters,
-                request.k,
-                request.min_score,
-                request.max_tokens,
-                request.temperature,
-                request.use_reranking,
-                request.use_colpali,
-                request.prompt_overrides,
-                request.folder_name,
-                request.folder_depth,
-                request.end_user_id,
-                request.response_schema,
-                history,
-                perf,
-                request.stream_response,
-                await resolve_model_config(request.llm_config, auth),
-                request.padding,
-                request.inline_citations,
-            )
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc))
-
-        # Handle streaming vs non-streaming responses
-        if request.stream_response:
-            # For streaming responses, unpack the tuple
-            response_stream, sources = result
-
-            async def generate_stream():
-                full_content = ""
-                first_token_time = None
-
-                async for chunk in response_stream:
-                    # Track time to first token
-                    if first_token_time is None:
-                        first_token_time = time.time()
-                        completion_start_to_first_token = first_token_time - perf.start_time
-                        perf.add_suboperation("completion_start_to_first_token", completion_start_to_first_token)
-                        logger.info(f"Completion start to first token: {completion_start_to_first_token:.2f}s")
-
-                    full_content += chunk
-                    yield f"data: {json.dumps({'type': 'assistant', 'content': chunk})}\n\n"
-
-                # Convert sources to the format expected by frontend
-                sources_info = [
-                    {"document_id": source.document_id, "chunk_number": source.chunk_number, "score": source.score}
-                    for source in sources
-                ]
-
-                # Send completion signal with sources
-                yield f"data: {json.dumps({'type': 'done', 'sources': sources_info})}\n\n"
-
-                # Handle chat history after streaming is complete
-                if history_key:
-                    history.append(
-                        {
-                            "role": "assistant",
-                            "content": full_content,
-                            "timestamp": datetime.now(UTC).isoformat(),
-                        }
-                    )
-                    await redis.set(history_key, json.dumps(history))
-                    await document_service.db.upsert_chat_history(
-                        request.chat_id,
-                        auth.user_id,
-                        auth.app_id,
-                        history,
-                    )
-
-                # Log consolidated performance summary for streaming
-                streaming_time = time.time() - first_token_time if first_token_time else 0
-                perf.add_suboperation("streaming_duration", streaming_time)
-                perf.log_summary(f"Generated streaming completion with {len(sources)} sources")
-
-            headers = {
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "Access-Control-Allow-Origin": "*",
-                "Access-Control-Allow-Headers": "*",
-            }
-
-            # Wrap original generator with telemetry span so formatting and history logic are preserved
-            async def wrapped():
-                async with telemetry.track_operation(
-                    operation_type="query",
-                    user_id=auth.user_id,
-                    app_id=auth.app_id,
-                    tokens_used=token_est,
-                    metadata=meta,
-                ):
-                    async for item in generate_stream():
-                        yield item
-
-            return StreamingResponse(wrapped(), media_type="text/event-stream", headers=headers)
-        else:
-            # For non-streaming responses, we record telemetry around result construction
-            async with telemetry.track_operation(
-                operation_type="query",
-                user_id=auth.user_id,
-                app_id=auth.app_id,
-                tokens_used=token_est,
-                metadata=meta,
-            ):
-                response = result
-
-            # Chat history storage for non-streaming responses
-            perf.start_phase("chat_history_storage")
-            if history_key:
-                # Handle structured completions (Pydantic models) for chat history storage
-                # Convert to JSON string since chat_history.content must be a string
-                completion_content = response.completion
-                if hasattr(completion_content, "model_dump"):
-                    completion_content = json.dumps(completion_content.model_dump())
-                history.append(
-                    {
-                        "role": "assistant",
-                        "content": completion_content,
-                        "timestamp": datetime.now(UTC).isoformat(),
-                    }
-                )
-                await redis.set(history_key, json.dumps(history))
-                await document_service.db.upsert_chat_history(
-                    request.chat_id,
-                    auth.user_id,
-                    auth.app_id,
-                    history,
-                )
-
-            # Log consolidated performance summary
-            perf.log_summary(f"Generated completion with {len(response.sources) if response.sources else 0} sources")
-
-            return response
-    except ValueError as e:
-        validate_prompt_overrides_with_http_exception(operation_type="query", error=e)
-    except PermissionError as e:
-        raise HTTPException(status_code=403, detail=str(e))
-
-
 @app.get("/chat/{chat_id}", response_model=List[ChatMessage])
 async def get_chat_history(
     chat_id: str,
@@ -883,8 +668,8 @@ async def get_chat_history(
 async def get_available_models_for_selection(auth: AuthContext = Depends(verify_token)):
     """Get list of available models for UI selection.
 
-    Returns a list of models that can be used for queries. Each model includes:
-    - id: Model identifier to use in llm_config
+    Each model includes:
+    - id: Model identifier
     - name: Display name for the model
     - provider: The LLM provider (e.g., openai, anthropic, ollama)
     - description: Optional description of the model

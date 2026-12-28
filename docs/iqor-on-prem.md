@@ -294,7 +294,6 @@ The stock production configuration is not a no-egress configuration.
 | --- | --- | --- |
 | Standard ingestion embeddings | `morphik.docker.toml` selects `openai_embedding` | Parsed document chunks go to OpenAI. |
 | Retrieval embeddings | Same embedding selection | The user's retrieval query goes to OpenAI. |
-| Query completion | `openai_gpt4-1-mini` is the default completion model | Query, retrieved context, prompt, and optional chat history go to OpenAI. |
 | Contextual chunking | Off by default; model defaults to OpenAI if enabled | The document text and each chunk go to the selected completion provider. |
 | Video frame descriptions | Frame sampling is off by default | Sampled images and prompt text go to the selected vision provider when enabled. |
 | Video transcription | Only when `ASSEMBLYAI_API_KEY` is set | Audio goes to AssemblyAI. |
