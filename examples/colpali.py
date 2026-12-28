@@ -21,7 +21,3 @@ for chunk in chunks:
         chunk.content.show()
     else:
         print(chunk.content)
-
-# You can also directly query a VLM as defined in the configuration
-response = db.query("At what frequency do we achieve the highest Image Rejection Ratio?", use_colpali=True, k=3)
-print(response.completion)

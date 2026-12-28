@@ -1,11 +1,10 @@
 from enum import Enum
-from typing import Any, Dict, List, Literal, Optional, Type, Union
+from typing import Any, Dict, List, Literal, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from core.models.completion import ChunkSource
+from core.models.chunk import ChunkSource
 from core.models.documents import Document
-from core.models.prompts import QueryPromptOverrides
 
 
 class OutputFormat(str, Enum):
@@ -178,46 +177,6 @@ class RetrieveRequest(BaseModel):
         if not has_query and not has_image:
             raise ValueError("Either 'query' or 'query_image' must be provided")
         return self
-
-
-class CompletionQueryRequest(RetrieveRequest):
-    """Request model for completion generation"""
-
-    model_config = ConfigDict(populate_by_name=True)
-
-    max_tokens: Optional[int] = Field(
-        default=None,
-        description="Maximum number of tokens allowed in the generated completion.",
-    )
-    temperature: Optional[float] = Field(
-        default=None,
-        description="Sampling temperature passed to the completion model (None uses provider default).",
-    )
-    prompt_overrides: Optional[QueryPromptOverrides] = Field(
-        None,
-        description="Optional customizations for entity extraction, resolution, and query prompts",
-    )
-    response_schema: Optional[Union[Type[BaseModel], Dict[str, Any]]] = Field(
-        default=None,
-        alias="schema",
-        description="Schema for structured output, can be a Pydantic model or JSON schema dict",
-    )
-    chat_id: Optional[str] = Field(
-        None,
-        description="Optional chat session ID for persisting conversation history",
-    )
-    stream_response: Optional[bool] = Field(
-        False,
-        description="Whether to stream the response back in chunks",
-    )
-    llm_config: Optional[Dict[str, Any]] = Field(
-        None,
-        description="LiteLLM-compatible model configuration (e.g., model name, API key, base URL)",
-    )
-    inline_citations: Optional[bool] = Field(
-        False,
-        description="Whether to include inline citations with filename and page number in the response",
-    )
 
 
 class IngestTextRequest(BaseModel):

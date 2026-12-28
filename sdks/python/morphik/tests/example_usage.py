@@ -97,28 +97,15 @@ def run_sync_example():
             print(f"   Chunk {i+1}: Score {chunk.score}")
             print(f"      Content: {chunk.content[:50]}...")
 
-        # Query using RAG
-        print("\n10. Generating a completion using RAG...")
-        completion = db.query(
-            query="Summarize what these documents contain",
-            filters={"source": "sdk_example"},
-            k=3,
-            temperature=0.7,
-        )
-        print(f"   Completion: {completion.completion}")
-        print(f"   Using {len(completion.sources)} sources")
-        for i, source in enumerate(completion.sources):
-            print(f"      Source {i+1}: Document {source.document_id}, Chunk {source.chunk_number}")
-
         # List documents
-        print("\n11. Listing documents...")
+        print("\n10. Listing documents...")
         docs = db.list_documents(filters={"source": "sdk_example"})
         print(f"   Found {len(docs)} documents")
         for i, doc in enumerate(docs):
             print(f"   Document {i+1}: {doc.filename} (ID: {doc.external_id})")
 
         # Cleanup
-        print("\n12. Cleaning up test documents...")
+        print("\n11. Cleaning up test documents...")
         # Delete the documents in reverse order (won't delete folder)
         doc_ids = [
             user_doc.external_id,
@@ -224,28 +211,15 @@ async def run_async_example():
                 print(f"   Chunk {i+1}: Score {chunk.score}")
                 print(f"      Content: {chunk.content[:50]}...")
 
-            # Query using RAG
-            print("\n10. Generating a completion using RAG...")
-            completion = await db.query(
-                query="Summarize what these documents contain",
-                filters={"source": "async_sdk_example"},
-                k=3,
-                temperature=0.7,
-            )
-            print(f"   Completion: {completion.completion}")
-            print(f"   Using {len(completion.sources)} sources")
-            for i, source in enumerate(completion.sources):
-                print(f"      Source {i+1}: Document {source.document_id}, Chunk {source.chunk_number}")
-
             # List documents
-            print("\n11. Listing documents...")
+            print("\n10. Listing documents...")
             docs = await db.list_documents(filters={"source": "async_sdk_example"})
             print(f"   Found {len(docs)} documents")
             for i, doc in enumerate(docs):
                 print(f"   Document {i+1}: {doc.filename} (ID: {doc.external_id})")
 
             # Cleanup
-            print("\n12. Cleaning up test documents...")
+            print("\n11. Cleaning up test documents...")
             # Delete the documents in reverse order (won't delete folder)
             doc_ids = [
                 user_doc.external_id,

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from core.auth_utils import verify_token
 from core.config import get_settings
-from core.model_credentials import public_config, public_url, resolve_selection
+from core.model_credentials import public_config, public_url
 from core.models.auth import AuthContext
 from core.models.model_config import ModelConfig
 from core.services_init import document_service
@@ -38,22 +38,6 @@ def get_user_and_app_id(auth: AuthContext) -> tuple[str, str]:
         app_id = auth.app_id
 
     return user_id, app_id
-
-
-async def resolve_model_config(selection, auth: AuthContext):
-    if selection and "registered_model" in selection:
-        key = selection["registered_model"]
-        if set(selection) != {"registered_model"} or not isinstance(key, str):
-            raise HTTPException(400, "Invalid registered model selection")
-        config = get_settings().REGISTERED_MODELS.get(key)
-        if not config or "embedding" in key.lower():
-            raise HTTPException(404, "Registered model not found")
-        return {**config, "model": config.get("model_name", key)}
-    if not selection or not {"saved_model_id", "saved_provider"}.intersection(selection):
-        return selection
-    user_id, app_id = get_user_and_app_id(auth)
-    records = await document_service.db.get_model_configs(user_id=user_id, app_id=app_id)
-    return resolve_selection(selection, records)
 
 
 class SaveModelRequest(BaseModel):

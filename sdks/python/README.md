@@ -71,14 +71,6 @@ chunks = db.retrieve_chunks(
     filters={"category": "reports"}
 )
 
-# Query with RAG
-response = db.query(
-    query="Summarize the key points in the document",
-    filters={"category": "reports"}
-)
-
-print(response.completion)
-
 # Migrate this app's documents into another Morphik deployment.
 # Run this from a machine that can reach both source and target, such as
 # inside a customer's VPN for on-prem targets.
@@ -135,13 +127,6 @@ async def main():
             ingestion_options={"ingest": True, "metadata": {"source": "contracts"}}
         )
         print(doc_query.structured_output)
-
-        # Query with RAG
-        response = await db.query(
-            query="Summarize the key points in the document",
-        )
-
-        print(response.completion)
 
 # Run the async function
 asyncio.run(main())
@@ -200,5 +185,4 @@ The example script demonstrates:
 - Text and file ingestion
 - Creating folders and user scopes
 - Retrieving chunks and documents
-- Generating completions using RAG
 - Batch operations and cleanup

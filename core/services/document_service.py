@@ -4,23 +4,18 @@ import logging
 import time
 from datetime import UTC, datetime
 from io import BytesIO
-from typing import Any, AsyncGenerator, Dict, List, Literal, Optional, Set, Tuple, Type, Union, overload
+from typing import Any, Dict, List, Literal, Optional, Set, Tuple, Union, overload
 
 import fitz  # PyMuPDF for PDF/presentation processing
 from fastapi import HTTPException
 from PIL import Image as PILImage
-from pydantic import BaseModel
 
-from core.completion.base_completion import BaseCompletionModel
 from core.config import get_settings
 from core.database.postgres_database import PostgresDatabase
 from core.embedding.base_embedding_model import BaseEmbeddingModel
 from core.embedding.colpali_embedding_model import ColpaliEmbeddingModel
-from core.models.chat import ChatMessage
-from core.models.chunk import DocumentChunk
-from core.models.completion import ChunkSource, CompletionRequest, CompletionResponse
+from core.models.chunk import ChunkSource, DocumentChunk
 from core.models.documents import ChunkResult, Document, DocumentContent, DocumentResult
-from core.models.prompts import QueryPromptOverrides
 from core.models.summary import SummaryResponse, SummaryUpsertRequest
 from core.parser.base_parser import BaseParser
 from core.storage.base_storage import BaseStorage
@@ -59,7 +54,6 @@ class DocumentService:
         storage: BaseStorage,
         parser: BaseParser,
         embedding_model: BaseEmbeddingModel,
-        completion_model: Optional[BaseCompletionModel] = None,
         enable_colpali: bool = False,
         colpali_embedding_model: Optional[ColpaliEmbeddingModel] = None,
         colpali_vector_store: Optional[BaseVectorStore] = None,
@@ -70,7 +64,6 @@ class DocumentService:
         self.storage = storage
         self.parser = parser
         self.embedding_model = embedding_model
-        self.completion_model = completion_model
         self.colpali_embedding_model = colpali_embedding_model
         self.colpali_vector_store = colpali_vector_store
         self.v2_chunk_store = v2_chunk_store
@@ -1001,213 +994,6 @@ class DocumentService:
         )
         logger.info(f"Batch retrieved {len(results)} chunks out of {len(chunk_ids)} requested")
         return results
-
-    async def query(
-        self,
-        query: str,
-        auth: AuthContext,
-        filters: Optional[Dict[str, Any]] = None,
-        k: int = 20,  # from contextual embedding paper
-        min_score: float = 0.0,
-        max_tokens: Optional[int] = None,
-        temperature: Optional[float] = None,
-        use_reranking: Optional[bool] = None,
-        use_colpali: Optional[bool] = None,
-        prompt_overrides: Optional["QueryPromptOverrides"] = None,
-        folder_name: Optional[Union[str, List[str]]] = None,
-        folder_depth: Optional[int] = None,
-        end_user_id: Optional[str] = None,
-        schema: Optional[Union[Type[BaseModel], Dict[str, Any]]] = None,
-        chat_history: Optional[List[ChatMessage]] = None,
-        perf_tracker: Optional[Any] = None,  # Performance tracker from API layer
-        stream_response: Optional[bool] = False,
-        llm_config: Optional[Dict[str, Any]] = None,
-        padding: int = 0,  # Number of additional chunks to retrieve before and after matched chunks
-        inline_citations: bool = False,  # Whether to include inline citations with filename and page number
-    ) -> Union[CompletionResponse, tuple[AsyncGenerator[str, None], List[ChunkSource]]]:
-        """Generate completion using relevant chunks as context.
-
-        Args:
-            query: The query text
-            auth: Authentication context
-            filters: Optional metadata filters for documents
-            k: Number of chunks to retrieve
-            min_score: Minimum similarity score
-            max_tokens: Maximum tokens for completion
-            temperature: Temperature for completion
-            use_reranking: Deprecated and ignored
-            use_colpali: Whether to use colpali embedding
-            prompt_overrides: Optional customizations for entity extraction, resolution, and query prompts
-            folder_name: Optional folder to scope the operation to
-            end_user_id: Optional end-user ID to scope the operation to
-            schema: Optional schema for structured output
-        """
-        # Use provided performance tracker or create a local one for standalone calls
-        if perf_tracker:
-            local_perf = False
-        else:
-            local_perf = True
-            query_start_time = time.time()
-            phase_times = {}
-
-        # Standard retrieval
-        if perf_tracker:
-            perf_tracker.start_phase("chunk_retrieval")
-        else:
-            chunk_retrieval_start = time.time()
-
-        chunk_results, preloaded_docs = await self.retrieve_chunks(
-            query,
-            auth,
-            filters,
-            k,
-            min_score,
-            use_reranking,
-            use_colpali,
-            folder_name,
-            folder_depth,
-            end_user_id,
-            perf_tracker,
-            padding,
-            return_preloaded_docs=True,
-        )
-
-        if not perf_tracker:
-            phase_times["chunk_retrieval"] = time.time() - chunk_retrieval_start
-
-        # Create document results
-        if perf_tracker:
-            perf_tracker.start_phase("document_results_creation")
-        else:
-            doc_results_start = time.time()
-
-        documents = await self._create_document_results(auth, chunk_results, preloaded_docs=preloaded_docs)
-
-        if not perf_tracker:
-            phase_times["document_results_creation"] = time.time() - doc_results_start
-
-        # Create augmented chunk contents
-        if perf_tracker:
-            perf_tracker.start_phase("content_augmentation")
-        else:
-            augmentation_start = time.time()
-
-        chunk_contents = [chunk.augmented_content(documents[chunk.document_id]) for chunk in chunk_results]
-
-        # Collect chunk metadata for inline citations if enabled
-        chunk_metadata = None
-        if inline_citations:
-            chunk_metadata = []
-            for chunk in chunk_results:
-                # Get the document for this chunk
-                doc = documents.get(chunk.document_id, {})
-                filename = (
-                    chunk.filename or doc.metadata.get("filename", "unknown") if hasattr(doc, "metadata") else "unknown"
-                )
-
-                # Check if this is a ColPali/image chunk
-                is_colpali = chunk.metadata.get("is_image", False)
-
-                metadata = {
-                    "filename": filename,
-                    "chunk_number": chunk.chunk_number,
-                    "document_id": chunk.document_id,
-                    "is_colpali": is_colpali,
-                }
-
-                # For ColPali chunks, chunk_number corresponds to page number (0-indexed)
-                # Add 1 to make it 1-indexed for user display
-                if is_colpali:
-                    metadata["page_number"] = chunk.chunk_number + 1
-                else:
-                    # For regular text chunks, check if page_number is stored in metadata
-                    metadata["page_number"] = chunk.metadata.get("page_number")
-
-                chunk_metadata.append(metadata)
-
-        if not perf_tracker:
-            phase_times["content_augmentation"] = time.time() - augmentation_start
-
-        # Collect sources information
-        if perf_tracker:
-            perf_tracker.start_phase("sources_collection")
-        else:
-            sources_start = time.time()
-
-        sources = [
-            ChunkSource(document_id=chunk.document_id, chunk_number=chunk.chunk_number, score=chunk.score)
-            for chunk in chunk_results
-        ]
-
-        if not perf_tracker:
-            phase_times["sources_collection"] = time.time() - sources_start
-
-        # Generate completion with prompt override if provided
-        if perf_tracker:
-            perf_tracker.start_phase("completion_generation")
-        else:
-            completion_start = time.time()
-
-        custom_prompt_template = None
-        custom_system_prompt = None
-        if prompt_overrides and prompt_overrides.query:
-            if hasattr(prompt_overrides.query, "prompt_template"):
-                custom_prompt_template = prompt_overrides.query.prompt_template
-            if hasattr(prompt_overrides.query, "system_prompt"):
-                custom_system_prompt = prompt_overrides.query.system_prompt
-
-        request = CompletionRequest(
-            query=query,
-            context_chunks=chunk_contents,
-            max_tokens=max_tokens,
-            temperature=temperature,
-            prompt_template=custom_prompt_template,
-            system_prompt=custom_system_prompt,
-            schema=schema,
-            chat_history=chat_history,
-            stream_response=stream_response,
-            llm_config=llm_config,
-            inline_citations=inline_citations,
-            chunk_metadata=chunk_metadata,
-        )
-
-        response = await self.completion_model.complete(request)
-
-        if not perf_tracker:
-            phase_times["completion_generation"] = time.time() - completion_start
-
-        # Handle streaming vs non-streaming responses
-        if stream_response:
-            # For streaming responses, return the async generator and sources separately
-
-            # Log performance summary for streaming calls
-            if local_perf:
-                total_time = time.time() - query_start_time
-                logger.info("=== DocumentService.query Performance Summary (Streaming) ===")
-                logger.info(f"Total setup time: {total_time:.2f}s")
-                for phase, duration in sorted(phase_times.items(), key=lambda x: x[1], reverse=True):
-                    percentage = (duration / total_time) * 100 if total_time > 0 else 0
-                    logger.info(f"  - {phase}: {duration:.2f}s ({percentage:.1f}%)")
-                logger.info(f"Starting streaming with {len(sources)} sources")
-                logger.info("=" * 59)
-
-            return response, sources
-        else:
-            # Add sources information at the document service level for non-streaming
-            response.sources = sources
-
-            # Log performance summary only for standalone calls
-            if local_perf:
-                total_time = time.time() - query_start_time
-                logger.info("=== DocumentService.query Performance Summary ===")
-                logger.info(f"Total query time: {total_time:.2f}s")
-                for phase, duration in sorted(phase_times.items(), key=lambda x: x[1], reverse=True):
-                    percentage = (duration / total_time) * 100 if total_time > 0 else 0
-                    logger.info(f"  - {phase}: {duration:.2f}s ({percentage:.1f}%)")
-                logger.info(f"Generated completion with {len(sources)} sources")
-                logger.info("================================================")
-
-            return response
 
     @overload
     async def _create_chunk_results(

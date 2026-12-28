@@ -481,52 +481,6 @@ class TelemetryService:
             ]
         )
 
-        # Completion / query operation – capture full parameter set
-        self.query_metadata = MetadataExtractor(
-            retrieval_fields
-            + [
-                MetadataField("max_tokens", "request"),
-                MetadataField("temperature", "request"),
-                MetadataField("schema", "request"),
-                MetadataField("chat_id", "request"),
-                MetadataField("use_colpali", "request"),
-                MetadataField("folder_name", "request"),
-                MetadataField("end_user_id", "request"),
-                MetadataField("padding", "request"),
-                MetadataField("inline_citations", "request"),
-                # Capture which filter keys were supplied (no values)
-                MetadataField(
-                    "filter_keys",
-                    "request",
-                    "filters",
-                    transform=lambda v: sorted(v.keys()) if isinstance(v, dict) else None,
-                ),
-                # Capture llm_config keys in hashed form to avoid leaking names/PII
-                MetadataField(
-                    "llm_config_hashed_keys",
-                    "request",
-                    "llm_config",
-                    transform=lambda cfg: (
-                        {hashlib.sha256(k.encode()).hexdigest()[:8]: type(v).__name__ for k, v in cfg.items()}
-                        if isinstance(cfg, dict)
-                        else None
-                    ),
-                ),
-                MetadataField(
-                    "has_prompt_overrides",
-                    "request",
-                    "prompt_overrides",
-                    transform=lambda v: v is not None,
-                ),
-                MetadataField(
-                    "filters_present",
-                    "request",
-                    "filters",
-                    transform=lambda v: v is not None,
-                ),
-            ]
-        )
-
         self.document_delete_metadata = MetadataExtractor(
             [
                 MetadataField("document_id", "kwargs"),
@@ -559,20 +513,6 @@ class TelemetryService:
                 MetadataField("document_id", "kwargs"),
             ]
         )
-
-        # Utility: dump full request payload (excluding giant fields)
-        def _safe_dump(req):
-            try:
-                d = req.dict() if hasattr(req, "dict") else req.model_dump()  # type: ignore[attr-defined]
-            except Exception:
-                d = None
-            # Remove potentially large fields
-            if d and "content" in d and isinstance(d["content"], str):
-                d["content_len"] = len(d["content"])
-                del d["content"]
-            return d
-
-        self.query_metadata.fields.append(MetadataField("request_dump", "request", transform=_safe_dump))
 
     def track(self, operation_type: Optional[str] = None, metadata_resolver: Optional[Callable] = None):
         """

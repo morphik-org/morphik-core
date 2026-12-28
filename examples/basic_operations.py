@@ -29,8 +29,3 @@ print("Retrieved chunks:")
 for chunk in chunks:
     print(f"Content: {chunk.content[:100]}...")
     print(f"Score: {chunk.score}\n")
-
-# Basic query with RAG
-response = db.query("What is Morphik and what is it used for?")
-print("Query response:")
-print(response.completion)

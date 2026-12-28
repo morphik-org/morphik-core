@@ -3,10 +3,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Dict, List, Literal, Optional
 
-from PIL import Image
 from pydantic import BaseModel, Field, field_validator
-
-from core.models.video import TimeSeriesData
 
 logger = logging.getLogger(__name__)
 
@@ -109,28 +106,6 @@ class ChunkResult(BaseModel):
     filename: Optional[str] = None
     download_url: Optional[str] = None
     is_padding: bool = Field(default=False, description="Whether this chunk was added as padding")
-
-    def augmented_content(self, doc: DocumentResult) -> str | Image.Image:
-        match self.metadata:
-            case m if "timestamp" in m:
-                # if timestamp present, then must be a video. In that case,
-                # obtain the original document and augment the content with
-                # frame/transcript information as well.
-                frame_description = doc.additional_metadata.get("frame_description")
-                transcript = doc.additional_metadata.get("transcript")
-                if not isinstance(frame_description, dict) or not isinstance(transcript, dict):
-                    logger.warning("Invalid frame description or transcript - not a dictionary")
-                    return self.content
-                ts_frame = TimeSeriesData(time_to_content=frame_description)
-                ts_transcript = TimeSeriesData(time_to_content=transcript)
-                timestamps = ts_frame.content_to_times[self.content] + ts_transcript.content_to_times[self.content]
-                augmented_contents = [
-                    f"Frame description: {ts_frame.at_time(t)} \n \n Transcript: {ts_transcript.at_time(t)}"
-                    for t in timestamps
-                ]
-                return "\n\n".join(augmented_contents)
-            case _:
-                return self.content
 
 
 class ChunkGroup(BaseModel):

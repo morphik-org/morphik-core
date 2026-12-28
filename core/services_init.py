@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import logging
 
-from core.completion.litellm_completion import LiteLLMCompletionModel
 from core.config import get_settings
 from core.database.postgres_database import PostgresDatabase
 from core.embedding.colpali_api_embedding_model import ColpaliApiEmbeddingModel
@@ -91,9 +90,6 @@ parser = MorphikParser(
 
 embedding_model = LiteLLMEmbeddingModel(model_key=settings.EMBEDDING_MODEL)
 logger.info("Initialized LiteLLM embedding model with model key: %s", settings.EMBEDDING_MODEL)
-
-completion_model = LiteLLMCompletionModel(model_key=settings.COMPLETION_MODEL)
-logger.info("Initialized LiteLLM completion model with model key: %s", settings.COMPLETION_MODEL)
 
 # ---------------------------------------------------------------------------
 # ColPali multi-vector support
@@ -184,7 +180,6 @@ document_service = DocumentService(
     storage=storage,
     parser=parser,
     embedding_model=embedding_model,
-    completion_model=completion_model,
     enable_colpali=settings.ENABLE_COLPALI,
     colpali_embedding_model=colpali_embedding_model,
     colpali_vector_store=colpali_vector_store,
@@ -226,7 +221,6 @@ __all__ = [
     "vector_store",
     "storage",
     "embedding_model",
-    "completion_model",
     "document_service",
     "ingestion_service",
     "v2_chunk_store",

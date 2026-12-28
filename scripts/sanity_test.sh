@@ -2105,53 +2105,11 @@ print('yes' if has_url else 'no')
     fi
 }
 
-test_query_and_chat_flows() {
-    log_section "Testing Query & Chat Flows"
+test_chat_history() {
+    log_section "Testing Chat History"
 
-    # Missing text should error
-    log_info "Test: /query rejects missing text"
     local http_code
-    http_code=$(curl -s ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} -o /dev/null -w "%{http_code}" -X POST "$BASE_URL/query" \
-        -H "Content-Type: application/json" \
-        -d "{\"query\": \"\", \"k\": 1}")
-    if [[ "$http_code" == "400" || "$http_code" == "422" ]]; then
-        log_success "/query missing text rejected ($http_code)"
-    else
-        log_error "/query missing text expected 400/422, got $http_code"
-    fi
-
     local chat_id="chat_$TEST_RUN_ID"
-
-    # Non-stream query with inline_citations/response_schema/llm_config/padding
-    log_info "Test: /query non-stream with inline_citations & schema"
-    local tmp_body="$TEST_DIR/query_non_stream.json"
-    cat > "$tmp_body" << EOF
-{"query": "Summarize Morphik sanity docs", "k": 2, "inline_citations": true, "padding": 1, "response_schema": {"type": "object", "properties": {"summary": {"type": "string"}}}, "llm_config": {"temperature": 0}, "chat_id": "$chat_id", "stream_response": false}
-EOF
-    http_code=$(curl -s ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} -o /tmp/query_non_stream.out -w "%{http_code}" -X POST "$BASE_URL/query" \
-        -H "Content-Type: application/json" \
-        -d @"$tmp_body")
-    if [[ "$http_code" == "200" ]]; then
-        log_success "/query non-stream returned 200"
-    else
-        log_error "/query non-stream expected 200, got $http_code"
-    fi
-
-    # Streaming query (SSE)
-    log_info "Test: /query stream_response=true"
-    local stream_file="$TEST_DIR/query_stream.out"
-    http_code=$(curl -sN ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} --max-time 20 -o "$stream_file" -w "%{http_code}" -X POST "$BASE_URL/query" \
-        -H "Content-Type: application/json" \
-        -d "{\"query\": \"Stream a short response\", \"k\": 1, \"chat_id\": \"$chat_id\", \"stream_response\": true}")
-    if [[ "$http_code" == "200" ]]; then
-        if grep -q "data:" "$stream_file"; then
-            log_success "/query streaming returned event data"
-        else
-            log_error "/query streaming returned 200 but no event data (stream failed mid-response)"
-        fi
-    else
-        log_error "/query streaming expected 200, got $http_code"
-    fi
 
     # Chat history 0/1 cases
     log_info "Test: /chat/{chat_id} history retrieval"
@@ -2411,7 +2369,7 @@ main() {
     test_document_management_and_updates
     run_uri_tests
     test_retrieval_variants_and_batches
-    test_query_and_chat_flows
+    test_chat_history
     test_folder_scoping_and_summary
 
     # Folder Nesting Tests
