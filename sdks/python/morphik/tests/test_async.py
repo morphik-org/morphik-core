@@ -4,6 +4,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+import pytest_asyncio
 from morphik.async_ import AsyncMorphik
 
 # Set to your local Morphik server - use localhost by default
@@ -27,7 +28,7 @@ class TestAsyncMorphik:
     pytest morphik/tests/test_async.py -v
     """
 
-    @pytest.fixture
+    @pytest_asyncio.fixture
     async def db(self):
         """Create an AsyncMorphik client for testing"""
         # Use dedicated test URI when provided; otherwise default localhost behavior

@@ -1,5 +1,5 @@
 """
-Morphik Python SDK for document ingestion and querying.
+Morphik Python SDK for document ingestion and retrieval.
 """
 
 from .async_ import AsyncMorphik
@@ -16,4 +16,4 @@ __all__ = [
     "MigrationResult",
 ]
 
-__version__ = "1.2.6"
+__version__ = "2.0.0"

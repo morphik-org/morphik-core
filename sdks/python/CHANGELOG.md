@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-29
+
 ### Removed
 - `query()` on the clients, folders and user scopes, along with `CompletionResponse` and the prompt
   override models. The server no longer has a `/query` endpoint. Use `retrieve_chunks()` or
