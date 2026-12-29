@@ -2,7 +2,7 @@
 
 import { ConnectorCard } from "./ConnectorCard";
 import { BookLock, BookOpen } from "lucide-react";
-import { GitHub } from "../chat/icons"; // Import our custom GitHub icon
+import { GitHub } from "./github-icon";
 // import { useHeader } from "@/contexts/header-context"; // Removed - MorphikUI handles breadcrumbs
 // import { useEffect } from "react"; // Removed - not needed
 

@@ -4,7 +4,7 @@
  * AppSidebar (BaseSidebar)
  *
  * High-level sidebar composition used by both Local and Cloud variants.
- * - Renders navigation entries and special Chat/Settings side panels
+ * - Renders navigation entries and special the Settings panel
  * - Delegates collapse/expand to SidebarProvider (primitives)
  * - Receives a NavigationStrategy to decide URL vs Section navigation
  */
@@ -13,12 +13,11 @@ import * as React from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { IconArrowRight, IconArrowLeft, IconPlus } from "@tabler/icons-react";
+import { IconArrowRight, IconArrowLeft } from "@tabler/icons-react";
 
 import { NavUser } from "@/components/nav-user";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ChatSidebar } from "@/components/chat/ChatSidebar";
 import { SettingsSidebar } from "@/components/settings/SettingsSidebar";
 import { useMorphik } from "@/contexts/morphik-context";
 import { ConnectionInput } from "@/components/ConnectionInput";
@@ -46,10 +45,6 @@ interface BaseSidebarProps extends React.ComponentProps<typeof Sidebar> {
   onLogout?: () => void;
   onProfileNavigate?: (section: "account" | "billing" | "notifications") => void;
   onUpgradeClick?: () => void;
-  showChatView?: boolean;
-  onChatViewChange?: (show: boolean) => void;
-  activeChatId?: string;
-  onChatSelect?: (id: string | undefined) => void;
   showSettingsView?: boolean;
   onSettingsViewChange?: (show: boolean) => void;
   activeSettingsTab?: string;
@@ -73,10 +68,6 @@ export function BaseSidebar({
   onLogout,
   onProfileNavigate,
   onUpgradeClick,
-  showChatView = false,
-  onChatViewChange,
-  activeChatId,
-  onChatSelect,
   showSettingsView = false,
   onSettingsViewChange,
   activeSettingsTab = "api-keys",
@@ -91,7 +82,7 @@ export function BaseSidebar({
   logoDark,
   ...props
 }: BaseSidebarProps) {
-  const { apiBaseUrl, authToken, isLocal } = useMorphik();
+  const { isLocal } = useMorphik();
   const { state, setOpen, toggleSidebar } = useSidebar();
   const router = useRouter();
   const pathname = usePathname() || "/";
@@ -123,19 +114,11 @@ export function BaseSidebar({
     </>
   );
 
-  // Auto-expand only on ENTERING chat or settings, not after user collapses
-  const prevViewsRef = React.useRef({
-    showChatView,
-    showSettingsView,
-  });
+  const wasShowingSettings = React.useRef(showSettingsView);
   React.useEffect(() => {
-    const enteredChat = !prevViewsRef.current.showChatView && showChatView;
-    const enteredSettings = !prevViewsRef.current.showSettingsView && showSettingsView;
-    if (enteredChat || enteredSettings) {
-      setOpen(true);
-    }
-    prevViewsRef.current = { showChatView, showSettingsView };
-  }, [showChatView, showSettingsView, setOpen]);
+    if (!wasShowingSettings.current && showSettingsView) setOpen(true);
+    wasShowingSettings.current = showSettingsView;
+  }, [showSettingsView, setOpen]);
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -173,58 +156,7 @@ export function BaseSidebar({
         </SidebarMenu>
       </SidebarHeader>
       <SidebarContent className="relative flex flex-col">
-        {showChatView ? (
-          <div className="min-h-0 flex-1">
-            {/* Back to main menu */}
-            <SidebarGroup>
-              <SidebarGroupContent className="px-2 py-1">
-                {state === "collapsed" ? (
-                  <div className="flex w-full items-center justify-center">
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className=""
-                      onClick={() => onChatViewChange?.(false)}
-                      title="Back"
-                    >
-                      <IconArrowLeft className="h-4 w-4" />
-                    </Button>
-                  </div>
-                ) : (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    className="w-full justify-start gap-2 text-sm"
-                    onClick={() => onChatViewChange?.(false)}
-                  >
-                    <IconArrowLeft className="h-4 w-4" />
-                    Back to Menu
-                  </Button>
-                )}
-              </SidebarGroupContent>
-            </SidebarGroup>
-            {/* Collapsed rail actions for chat */}
-            {state === "collapsed" && (
-              <SidebarGroup>
-                <SidebarGroupContent className="flex items-center justify-center px-2 py-1">
-                  <Button variant="ghost" size="icon" title="New chat" onClick={() => onChatSelect?.(undefined)}>
-                    <IconPlus className="h-4 w-4" />
-                  </Button>
-                </SidebarGroupContent>
-              </SidebarGroup>
-            )}
-            <div className="h-full [&>div>div:first-child]:!px-2 [&>div>div:first-child]:!py-1 [&>div>div:last-child]:!px-2 [&>div]:!w-full [&>div]:!border-r-0 [&>div]:!bg-transparent [&_button]:!px-2 [&_button]:!py-1.5 [&_li>div]:!px-1 [&_ul]:!p-2">
-              <ChatSidebar
-                apiBaseUrl={apiBaseUrl}
-                authToken={authToken}
-                activeChatId={activeChatId}
-                onSelect={chatId => onChatSelect?.(chatId)}
-                collapsed={state === "collapsed"}
-                onToggle={toggleSidebar}
-              />
-            </div>
-          </div>
-        ) : showSettingsView ? (
+        {showSettingsView ? (
           <div className="min-h-0 flex-1">
             {/* Back to main menu */}
             <SidebarGroup>
@@ -282,20 +214,7 @@ export function BaseSidebar({
                   {navigation.mainItems.map(item => (
                     <SidebarMenuItem key={item.title}>
                       {navigation.type === "url" && "url" in item ? (
-                        item.isSpecial && item.title === "Chat" ? (
-                          <SidebarMenuButton
-                            tooltip={item.title}
-                            onClick={() => {
-                              if (pathname !== "/chat") router.push("/chat");
-                              setOpen(true);
-                              onChatViewChange?.(true);
-                            }}
-                            isActive={pathname === "/chat"}
-                          >
-                            {item.icon && <item.icon />}
-                            <span>{item.title}</span>
-                          </SidebarMenuButton>
-                        ) : item.isSpecial && item.title === "Settings" ? (
+                        item.isSpecial && item.title === "Settings" ? (
                           <SidebarMenuButton
                             tooltip={item.title}
                             onClick={() => {

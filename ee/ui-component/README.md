@@ -3,7 +3,6 @@
 A modern React-based UI for Morphik, built with Next.js and Tailwind CSS. This component provides a user-friendly interface for:
 
 - Document management and uploads
-- Interactive chat with your knowledge base
 - Real-time document processing feedback
 - Query testing and prototyping
 
@@ -71,13 +70,6 @@ npm run dev
   - View and manage uploaded documents
   - Real-time processing status
   - Collapsible document panel
-
-- **Chat Interface**
-
-  - Real-time chat with your knowledge base
-  - Support for long messages
-  - Message history
-  - Markdown rendering
 
 - **Connection Management**
   - Easy server connection

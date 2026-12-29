@@ -11,7 +11,6 @@ import {
 
 export function NavMain({
   items,
-  onChatClick,
 }: {
   items: {
     title: string;
@@ -19,7 +18,6 @@ export function NavMain({
     icon?: Icon;
     isSpecial?: boolean;
   }[];
-  onChatClick?: () => void;
 }) {
   return (
     <SidebarGroup>
@@ -46,30 +44,12 @@ export function NavMain({
         <SidebarMenu>
           {items.map(item => (
             <SidebarMenuItem key={item.title}>
-              {item.isSpecial && item.title === "Chat" ? (
-                <SidebarMenuButton
-                  tooltip={item.title}
-                  onClick={() => {
-                    // Only navigate if we're not already on chat page
-                    if (typeof window !== "undefined" && window.location.pathname !== "/chat") {
-                      window.location.href = "/chat";
-                    } else {
-                      // If already on chat page, just toggle chat view
-                      onChatClick?.();
-                    }
-                  }}
-                >
+              <SidebarMenuButton tooltip={item.title} asChild>
+                <a href={item.url}>
                   {item.icon && <item.icon className="h-5 w-5" />}
                   <span>{item.title}</span>
-                </SidebarMenuButton>
-              ) : (
-                <SidebarMenuButton tooltip={item.title} asChild>
-                  <a href={item.url}>
-                    {item.icon && <item.icon className="h-5 w-5" />}
-                    <span>{item.title}</span>
-                  </a>
-                </SidebarMenuButton>
-              )}
+                </a>
+              </SidebarMenuButton>
             </SidebarMenuItem>
           ))}
         </SidebarMenu>

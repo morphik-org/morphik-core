@@ -84,7 +84,7 @@ morphik.retrieve_chunks("What's the height of screw 14-A in the chair assembly i
 
 ### Morphik Console
 
-You can also interact with Morphik Core via the Morphik Console. This is a web-based interface that allows you to ingest, search, and query your data. You can upload files, connect to different data sources, and chat with your data all within the same place.
+Use the Morphik Console to upload files, connect data sources, and search your documents.
 
 ### Model Context Protocol
 

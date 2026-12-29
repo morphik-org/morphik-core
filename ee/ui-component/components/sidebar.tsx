@@ -31,10 +31,6 @@ interface MorphikSidebarProps {
   showEditableUri?: boolean;
   connectionUri?: string | null;
   onUriChange?: (newUri: string) => void;
-  showChatView?: boolean;
-  onChatViewChange?: (show: boolean) => void;
-  activeChatId?: string;
-  onChatSelect?: (id: string | undefined) => void;
   showSettingsView?: boolean;
   onSettingsViewChange?: (show: boolean) => void;
   activeSettingsTab?: string;
@@ -49,22 +45,11 @@ export function MorphikSidebarLocal({
   showEditableUri = true,
   connectionUri,
   onUriChange,
-  showChatView = false,
-  onChatViewChange,
-  activeChatId,
-  onChatSelect,
   showSettingsView = false,
   onSettingsViewChange,
   activeSettingsTab = "api-keys",
   onSettingsTabChange,
 }: MorphikSidebarProps) {
-  const handleChatClick = React.useCallback(() => {
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("chatViewManuallyHidden");
-    }
-    onChatViewChange?.(true);
-  }, [onChatViewChange]);
-
   const handleSettingsClick = React.useCallback(() => {
     if (typeof window !== "undefined") {
       sessionStorage.removeItem("settingsViewManuallyHidden");
@@ -72,7 +57,7 @@ export function MorphikSidebarLocal({
     onSettingsViewChange?.(true);
   }, [onSettingsViewChange]);
 
-  const navigation = createUrlNavigation(handleChatClick, handleSettingsClick);
+  const navigation = createUrlNavigation(handleSettingsClick);
 
   const handleUriChange = React.useCallback(
     (newUri: string) => {
@@ -90,10 +75,6 @@ export function MorphikSidebarLocal({
       onLogout={onLogout}
       onProfileNavigate={onProfileNavigate}
       onUpgradeClick={onUpgradeClick}
-      showChatView={showChatView}
-      onChatViewChange={onChatViewChange}
-      activeChatId={activeChatId}
-      onChatSelect={onChatSelect}
       showSettingsView={showSettingsView}
       onSettingsViewChange={onSettingsViewChange}
       activeSettingsTab={activeSettingsTab}

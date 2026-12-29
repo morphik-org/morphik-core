@@ -84,14 +84,6 @@ class MigrationIngestResponse(BaseModel):
     document: Document
 
 
-class ChatTitleResponse(BaseModel):
-    """Response for chat title update endpoint"""
-
-    status: str
-    message: str
-    title: str
-
-
 class FolderCount(BaseModel):
     """Count of documents grouped by folder name."""
 

@@ -2071,34 +2071,6 @@ print('yes' if has_url else 'no')
     fi
 }
 
-test_chat_history() {
-    log_section "Testing Chat History"
-
-    local http_code
-    local chat_id="chat_$TEST_RUN_ID"
-
-    # Chat history 0/1 cases
-    log_info "Test: /chat/{chat_id} history retrieval"
-    local chat_response
-    chat_response=$(curl -sf ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} "$BASE_URL/chat/$chat_id" 2>&1) || chat_response="[]"
-    local chat_count
-    chat_count=$(echo "$chat_response" | python3 -c "import sys,json; print(len(json.load(sys.stdin)))" 2>/dev/null) || chat_count=0
-    log_success "/chat/$chat_id returned $chat_count message(s)"
-
-    log_info "Test: /chats listing"
-    chat_response=$(curl -sf ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} "$BASE_URL/chats" 2>&1) || chat_response="[]"
-    chat_count=$(echo "$chat_response" | python3 -c "import sys,json; print(len(json.load(sys.stdin)))" 2>/dev/null) || chat_count=0
-    log_success "/chats returned $chat_count chat(s)"
-
-    log_info "Test: /chats/{chat_id}/title update"
-    http_code=$(curl -s ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} -o /dev/null -w "%{http_code}" -X PATCH "$BASE_URL/chats/$chat_id/title?title=Sanity%20Chat" 2>/dev/null)
-    if [[ "$http_code" == "200" || "$http_code" == "404" ]]; then
-        log_success "/chats/{chat_id}/title responded with $http_code"
-    else
-        log_error "/chats/{chat_id}/title unexpected status $http_code"
-    fi
-}
-
 # ============================================================================
 # Folder Scoping & Summaries
 # ============================================================================
@@ -2335,7 +2307,6 @@ main() {
     test_document_management_and_updates
     run_uri_tests
     test_retrieval_variants_and_batches
-    test_chat_history
     test_folder_scoping_and_summary
 
     # Folder Nesting Tests

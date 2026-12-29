@@ -4,14 +4,13 @@ import React, { useState, useCallback, useEffect } from "react";
 import { MorphikUIProps, Breadcrumb } from "./types";
 import DocumentsWithHeader from "@/components/documents/DocumentsWithHeader";
 import SearchSection from "@/components/search/SearchSection";
-import ChatSection from "@/components/chat/ChatSection";
 import LogsSection from "@/components/logs/LogsSection";
 import { ConnectorList } from "@/components/connectors/ConnectorList";
 import { PDFViewer } from "@/components/pdf/PDFViewer";
 import { SettingsSection } from "@/components/settings/SettingsSection";
 import { extractTokenFromUri, getApiBaseUrlFromUri } from "@/lib/utils";
 import { MorphikSidebarRemote } from "@/components/sidebar-stateful";
-import { useChatContext } from "@/components/chat/chat-context";
+import { SettingsProvider, useSettingsContext } from "@/components/settings/settings-context";
 import { DynamicSiteHeader } from "@/components/dynamic-site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar-components";
 import { MorphikProvider } from "@/contexts/morphik-context";
@@ -19,7 +18,6 @@ import { HeaderProvider } from "@/contexts/header-context";
 import { AlertSystem } from "@/components/ui/alert-system";
 import { ThemeProvider } from "@/components/theme-provider";
 import { useRouter, usePathname } from "next/navigation";
-import { ChatProvider } from "@/components/chat/chat-context";
 
 /**
  * MorphikUI Component
@@ -40,7 +38,6 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
     onFolderCreate,
     onFolderClick,
     onSearchSubmit,
-    onChatSubmit,
     userProfile,
     onLogout,
     onProfileNavigate,
@@ -52,30 +49,11 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
 
   const [currentSection, setCurrentSection] = useState(initialSection);
   const [currentFolder, setCurrentFolder] = useState<string | null>(initialFolder);
-  const [showChatView, setShowChatView] = useState(false);
   const [showSettingsView, setShowSettingsView] = useState(false);
   const connectionUri = initialConnectionUri;
 
   const router = useRouter();
   const pathname = usePathname() || "/";
-
-  // Handle chat view changes
-  const handleChatViewChange = useCallback(
-    (show: boolean) => {
-      setShowChatView(show);
-      // If hiding chat view while on chat section, go back to documents
-      if (!show && currentSection === "chat") {
-        setCurrentSection("documents");
-        // Also update the URL to reflect the section change
-        const segments = pathname.split("/").filter(Boolean);
-        if (segments.length > 0) {
-          const appId = segments[0];
-          router.push(`/${appId}/documents`);
-        }
-      }
-    },
-    [currentSection, pathname, router]
-  );
 
   const authToken = connectionUri ? extractTokenFromUri(connectionUri) : null;
   const effectiveApiBaseUrl = getApiBaseUrlFromUri(connectionUri ?? undefined, apiBaseUrl);
@@ -131,16 +109,13 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
     setCurrentSection(initialSection);
   }, [initialSection]);
 
-  // Sync overlays with section (ensures leaving chat/settings hides their side panels)
   useEffect(() => {
-    setShowChatView(currentSection === "chat");
     setShowSettingsView(currentSection === "settings");
   }, [currentSection]);
 
   const handleSectionChange = useCallback(
     (section: string) => {
       // Keep overlays consistent with section
-      setShowChatView(section === "chat");
       setShowSettingsView(section === "settings");
       setCurrentSection(section as typeof initialSection);
 
@@ -180,8 +155,6 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
         );
       case "search":
         return <SearchSection apiBaseUrl={effectiveApiBaseUrl} authToken={authToken} onSearchSubmit={onSearchSubmit} />;
-      case "chat":
-        return <ChatSection apiBaseUrl={effectiveApiBaseUrl} authToken={authToken} onChatSubmit={onChatSubmit} />;
       case "connections":
         return (
           <div className="h-full overflow-auto p-4 md:p-6">
@@ -203,12 +176,9 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
     }
   };
 
-  // Local wrapper to bridge ChatContext into the Sidebar props
-  const SidebarWithChatContext: React.FC<{
+  const SidebarWithSettingsContext: React.FC<{
     logoLight?: string;
     logoDark?: string;
-    showChatView: boolean;
-    onChatViewChange: (show: boolean) => void;
     showSettingsView: boolean;
     onSettingsViewChange: (show: boolean) => void;
     currentSection: string;
@@ -220,8 +190,6 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
   }> = ({
     logoLight,
     logoDark,
-    showChatView,
-    onChatViewChange,
     showSettingsView,
     onSettingsViewChange,
     currentSection,
@@ -231,7 +199,7 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
     onProfileNavigate,
     onUpgradeClick,
   }) => {
-    const { activeChatId, setActiveChatId, activeSettingsTab, setActiveSettingsTab } = useChatContext();
+    const { activeSettingsTab, setActiveSettingsTab } = useSettingsContext();
 
     return (
       <MorphikSidebarRemote
@@ -243,10 +211,6 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
         onUpgradeClick={onUpgradeClick}
         logoLight={logoLight}
         logoDark={logoDark}
-        showChatView={showChatView}
-        onChatViewChange={onChatViewChange}
-        activeChatId={activeChatId}
-        onChatSelect={setActiveChatId}
         showSettingsView={showSettingsView}
         onSettingsViewChange={onSettingsViewChange}
         activeSettingsTab={activeSettingsTab}
@@ -267,7 +231,7 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
           onUpgradeClick={onUpgradeClick}
         >
           <HeaderProvider>
-            <ChatProvider>
+            <SettingsProvider>
               <SidebarProvider
                 style={
                   {
@@ -276,7 +240,7 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
                   } as React.CSSProperties
                 }
               >
-                <SidebarWithChatContext
+                <SidebarWithSettingsContext
                   currentSection={currentSection}
                   onSectionChange={handleSectionChange}
                   userProfile={userProfile}
@@ -285,8 +249,6 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
                   onUpgradeClick={onUpgradeClick}
                   logoLight={logoLight}
                   logoDark={logoDark}
-                  showChatView={showChatView}
-                  onChatViewChange={handleChatViewChange}
                   showSettingsView={showSettingsView}
                   onSettingsViewChange={setShowSettingsView}
                 />
@@ -295,7 +257,7 @@ const MorphikUI: React.FC<MorphikUIProps> = props => {
                   <div className="flex flex-1 flex-col p-4 md:p-6">{renderSection()}</div>
                 </SidebarInset>
               </SidebarProvider>
-            </ChatProvider>
+            </SettingsProvider>
           </HeaderProvider>
         </MorphikProvider>
       </div>

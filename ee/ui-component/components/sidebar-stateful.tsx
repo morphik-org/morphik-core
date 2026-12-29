@@ -33,10 +33,6 @@ interface MorphikSidebarStatefulProps {
   onUpgradeClick?: () => void;
   logoLight?: string;
   logoDark?: string;
-  showChatView?: boolean;
-  onChatViewChange?: (show: boolean) => void;
-  activeChatId?: string;
-  onChatSelect?: (id: string | undefined) => void;
   showSettingsView?: boolean;
   onSettingsViewChange?: (show: boolean) => void;
   activeSettingsTab?: string;
@@ -52,22 +48,11 @@ export function MorphikSidebarRemote({
   onUpgradeClick,
   logoLight,
   logoDark,
-  showChatView = false,
-  onChatViewChange,
-  activeChatId,
-  onChatSelect,
   showSettingsView = false,
   onSettingsViewChange,
   activeSettingsTab = "api-keys",
   onSettingsTabChange,
 }: MorphikSidebarStatefulProps) {
-  const handleChatClick = React.useCallback(() => {
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem("chatViewManuallyHidden");
-    }
-    onChatViewChange?.(true);
-  }, [onChatViewChange]);
-
   const handleSettingsClick = React.useCallback(() => {
     if (typeof window !== "undefined") {
       sessionStorage.removeItem("settingsViewManuallyHidden");
@@ -75,7 +60,7 @@ export function MorphikSidebarRemote({
     onSettingsViewChange?.(true);
   }, [onSettingsViewChange]);
 
-  const navigation = createSectionNavigation(onSectionChange, handleChatClick, currentSection, handleSettingsClick);
+  const navigation = createSectionNavigation(onSectionChange, currentSection, handleSettingsClick);
 
   const logoClickHandler = React.useCallback(() => {
     // In cloud UI, navigate to dashboard when logo is clicked
@@ -99,10 +84,6 @@ export function MorphikSidebarRemote({
       onUpgradeClick={onUpgradeClick}
       logoLight={logoLight}
       logoDark={logoDark}
-      showChatView={showChatView}
-      onChatViewChange={onChatViewChange}
-      activeChatId={activeChatId}
-      onChatSelect={onChatSelect}
       showSettingsView={showSettingsView}
       onSettingsViewChange={onSettingsViewChange}
       activeSettingsTab={activeSettingsTab}

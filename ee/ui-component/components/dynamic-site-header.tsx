@@ -99,7 +99,6 @@ function getSectionLabel(section: string): string {
   const labels: Record<string, string> = {
     documents: "Documents",
     search: "Search",
-    chat: "Chat",
     connections: "Connections",
     settings: "Settings",
     logs: "Logs",

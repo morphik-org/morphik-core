@@ -30,12 +30,11 @@ from core.auth_utils import (
 )
 from core.config import get_settings
 from core.database.postgres_database import InvalidMetadataFilterError
-from core.dependencies import get_optional_redis_pool, get_redis_pool
+from core.dependencies import get_optional_redis_pool
 from core.logging_config import setup_logging
 from core.middleware.profiling import ProfilingMiddleware
 from core.model_credentials import public_config
 from core.models.auth import AuthContext
-from core.models.chat import ChatMessage
 from core.models.documents import ChunkResult, Document, DocumentResult, GroupedChunkResponse
 from core.models.request import (
     BatchChunksRequest,
@@ -44,7 +43,7 @@ from core.models.request import (
     RetrieveRequest,
     SearchDocumentsRequest,
 )
-from core.models.responses import ChatTitleResponse, ModelsResponse
+from core.models.responses import ModelsResponse
 from core.routes.documents import router as documents_router
 from core.routes.folders import router as folders_router
 from core.routes.health import router as health_router
@@ -641,27 +640,6 @@ async def batch_get_chunks(request: BatchChunksRequest, auth: AuthContext = Depe
         return results
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
-
-
-@app.get("/chat/{chat_id}", response_model=List[ChatMessage])
-async def get_chat_history(
-    chat_id: str,
-    auth: AuthContext = Depends(verify_token),
-    redis: arq.ArqRedis = Depends(get_redis_pool),
-):
-    """Retrieve the message history for a chat conversation."""
-    history_key = f"chat:{chat_id}"
-    stored = await redis.get(history_key)
-    if not stored:
-        db_hist = await document_service.db.get_chat_history(chat_id, auth.user_id, auth.app_id)
-        if not db_hist:
-            return []
-        return [ChatMessage(**m) for m in db_hist]
-    try:
-        data = json.loads(stored)
-        return [ChatMessage(**m) for m in data]
-    except Exception:
-        return []
 
 
 @app.get("/models/available")
@@ -1519,46 +1497,3 @@ async def rename_cloud_app(
         "app_name": app_name_value,
         "uri": app_uri_value,
     }
-
-
-@app.get("/chats", response_model=List[Dict[str, Any]])
-async def list_chat_conversations(
-    auth: AuthContext = Depends(verify_token),
-    limit: int = Query(100, ge=1, le=500),
-):
-    """List chat conversations available to the current user."""
-    try:
-        convos = await document_service.db.list_chat_conversations(
-            user_id=auth.user_id,
-            app_id=auth.app_id,
-            limit=limit,
-        )
-        return convos
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Error listing chat conversations: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to list chat conversations")
-
-
-@app.patch("/chats/{chat_id}/title", response_model=ChatTitleResponse)
-async def update_chat_title(
-    chat_id: str,
-    title: str = Query(..., description="New title for the chat"),
-    auth: AuthContext = Depends(verify_token),
-):
-    """Update the title of a chat conversation."""
-    try:
-        success = await document_service.db.update_chat_title(
-            conversation_id=chat_id,
-            title=title,
-            user_id=auth.user_id,
-            app_id=auth.app_id,
-        )
-        if success:
-            return {"status": "success", "message": "Chat title updated successfully", "title": title}
-        else:
-            raise HTTPException(status_code=404, detail="Chat not found or access denied")
-    except HTTPException:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        logger.error("Error updating chat title: %s", exc)
-        raise HTTPException(status_code=500, detail="Failed to update chat title")
