@@ -1,7 +1,6 @@
 import {
   IconFiles,
   IconSearch,
-  IconMessage,
   IconPlugConnected,
   IconFileText,
   IconSettings,
@@ -50,11 +49,6 @@ export const baseMainNavItems: Omit<BaseNavItem, "type">[] = [
     icon: IconSearch,
   },
   {
-    title: "Chat",
-    icon: IconMessage,
-    isSpecial: true,
-  },
-  {
     title: "Connectors",
     icon: IconPlugConnected,
   },
@@ -85,10 +79,10 @@ export const externalNavItems = [
   },
 ];
 
-export const createUrlNavigation = (onChatClick: () => void, onSettingsClick?: () => void): NavigationStrategy => ({
+export const createUrlNavigation = (onSettingsClick?: () => void): NavigationStrategy => ({
   type: "url",
   mainItems: baseMainNavItems.map((item, index) => {
-    const urlMap = ["/documents", "/pdf", "/search", "/chat", "/connections"];
+    const urlMap = ["/documents", "/pdf", "/search", "/connections"];
     return {
       ...item,
       type: "url" as const,
@@ -109,14 +103,6 @@ export const createUrlNavigation = (onChatClick: () => void, onSettingsClick?: (
         return;
       }
 
-      // Chat: if already on /chat, just open overlay. Otherwise navigate.
-      if (item.isSpecial && item.url === "/chat") {
-        if (typeof window !== "undefined" && window.location.pathname === "/chat") {
-          onChatClick();
-          return;
-        }
-      }
-
       window.location.href = item.url;
     }
   },
@@ -124,13 +110,12 @@ export const createUrlNavigation = (onChatClick: () => void, onSettingsClick?: (
 
 export const createSectionNavigation = (
   onSectionChange: (section: string) => void,
-  onChatClick: () => void,
   currentSection?: string,
   onSettingsClick?: () => void
 ): NavigationStrategy => ({
   type: "section",
   mainItems: baseMainNavItems.map((item, index) => {
-    const sectionMap = ["documents", "pdf", "search", "chat", "connections"];
+    const sectionMap = ["documents", "pdf", "search", "connections"];
     return {
       ...item,
       type: "section" as const,
@@ -144,10 +129,7 @@ export const createSectionNavigation = (
   })),
   currentActive: currentSection,
   onItemClick: item => {
-    if (item.isSpecial && "section" in item && item.section === "chat") {
-      onChatClick();
-      onSectionChange(item.section);
-    } else if (item.isSpecial && "section" in item && item.section === "settings" && onSettingsClick) {
+    if (item.isSpecial && "section" in item && item.section === "settings" && onSettingsClick) {
       onSettingsClick();
       onSectionChange(item.section);
     } else if ("section" in item) {

@@ -126,24 +126,6 @@ class FolderModel(Base):
     )
 
 
-class ChatConversationModel(Base):
-    """SQLAlchemy model for persisted chat history."""
-
-    __tablename__ = "chat_conversations"
-
-    conversation_id = Column(String, primary_key=True)
-    user_id = Column(String, index=True, nullable=True)
-    app_id = Column(String, index=True, nullable=True)
-    title = Column(String, nullable=True)
-    history = Column(JSONB, default=list)
-    created_at = Column(DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"))
-    updated_at = Column(
-        DateTime(timezone=True), server_default=text("CURRENT_TIMESTAMP"), onupdate=text("CURRENT_TIMESTAMP")
-    )
-
-    __table_args__ = ()
-
-
 class ModelConfigModel(Base):
     """SQLAlchemy model for user model configurations."""
 

@@ -31,7 +31,7 @@ import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { usePDFChatSessions } from "@/hooks/useChatSessions";
+import { usePDFChatSessions } from "@/hooks/usePDFChatSessions";
 import { useHeader } from "@/contexts/header-context"; // Still needed for setRightContent
 
 // Configure PDF.js worker - use CDN for reliability
@@ -175,8 +175,6 @@ export function PDFViewer({ apiBaseUrl, authToken, initialDocumentId, onChatTogg
 
   // Use the new PDF chat sessions hook
   const { currentChatId, createNewSession } = usePDFChatSessions({
-    apiBaseUrl: apiBaseUrl || process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000",
-    authToken: authToken || null,
     documentName: pdfState.documentId || pdfState.documentName || pdfState.file?.name,
   });
 

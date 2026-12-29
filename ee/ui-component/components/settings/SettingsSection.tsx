@@ -11,7 +11,7 @@ import { showAlert } from "@/components/ui/alert-system";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ModelManager } from "./ModelManager";
 // import { useHeader } // Removed - MorphikUI handles breadcrumbs from "@/contexts/header-context";
-import { useChatContext } from "@/components/chat/chat-context";
+import { useSettingsContext } from "@/components/settings/settings-context";
 import { useTheme } from "next-themes";
 
 import { providerMetadata, saveProvider, lemonadePreferences, type ProviderSettings } from "@/lib/provider-settings";
@@ -96,7 +96,7 @@ type LemonadeHostOption = keyof typeof LEMONADE_HOST_OPTIONS;
 
 export function SettingsSection({ authToken }: SettingsSectionProps) {
   const { apiBaseUrl } = useMorphik();
-  const { activeSettingsTab } = useChatContext();
+  const { activeSettingsTab } = useSettingsContext();
   const [config, setConfig] = useState<APIKeyConfig>({});
   const [saved, setSaved] = useState<APIKeyConfig>({});
   const [loading, setLoading] = useState(true);

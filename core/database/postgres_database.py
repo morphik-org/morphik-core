@@ -20,7 +20,7 @@ from ..models.documents import Document
 from ..models.folders import Folder
 from ..models.model_config import ModelConfig
 from .metadata_filters import InvalidMetadataFilterError, MetadataFilterBuilder
-from .models import Base, ChatConversationModel, DocumentModel, FolderModel, ModelConfigModel
+from .models import Base, DocumentModel, FolderModel, ModelConfigModel
 from .serializers import _document_model_to_dict, _folder_row_to_dict, _serialize_datetime
 
 logger = logging.getLogger(__name__)
@@ -2326,137 +2326,6 @@ class PostgresDatabase:
 
         except Exception as e:
             logger.error(f"Error removing document from folder: {e}")
-            return False
-
-    async def get_chat_history(
-        self, conversation_id: str, user_id: Optional[str], app_id: Optional[str]
-    ) -> Optional[List[Dict[str, Any]]]:
-        """Return stored chat history for *conversation_id*."""
-        try:
-            async with self.async_session() as session:
-                result = await session.execute(
-                    select(ChatConversationModel).where(ChatConversationModel.conversation_id == conversation_id)
-                )
-                convo = result.scalar_one_or_none()
-                if not convo:
-                    return None
-                if user_id and convo.user_id and convo.user_id != user_id:
-                    return None
-                if app_id and convo.app_id and convo.app_id != app_id:
-                    return None
-                return convo.history
-        except Exception as e:
-            logger.error(f"Error getting chat history: {e}")
-            return None
-
-    async def list_chat_conversations(
-        self,
-        user_id: Optional[str],
-        app_id: Optional[str] = None,
-        limit: int = 100,
-    ) -> List[Dict[str, Any]]:
-        """Return chat conversations for a given user (and optional app) ordered by last update.
-
-        Args:
-            user_id: ID of the user that owns the conversation (required for cloud-mode privacy).
-            app_id: Optional application scope for developer tokens.
-            limit: Maximum number of conversations to return.
-
-        Returns:
-            A list of dictionaries containing conversation_id, updated_at and a preview of the
-            last message (if available).
-        """
-        try:
-            async with self.async_session() as session:
-                # Build WHERE clause dynamically to avoid parameter type ambiguity
-                where_clauses = []
-                params = {"limit": limit}
-
-                if user_id is not None:
-                    where_clauses.append("user_id = :user_id")
-                    params["user_id"] = user_id
-
-                if app_id is not None:
-                    where_clauses.append("app_id = :app_id")
-                    params["app_id"] = app_id
-
-                where_clause = "WHERE " + " AND ".join(where_clauses) if where_clauses else ""
-
-                # Use a raw SQL query to efficiently extract just the last message
-                query = text(
-                    f"""
-                    SELECT
-                        conversation_id,
-                        title,
-                        updated_at,
-                        created_at,
-                        CASE
-                            WHEN history IS NOT NULL AND jsonb_array_length(history) > 0
-                            THEN history->-1
-                            ELSE NULL
-                        END as last_message
-                    FROM chat_conversations
-                    {where_clause}
-                    ORDER BY updated_at DESC
-                    LIMIT :limit
-                """
-                )
-
-                result = await session.execute(query, params)
-
-                conversations: List[Dict[str, Any]] = []
-                for row in result:
-                    conversations.append(
-                        {
-                            "chat_id": row.conversation_id,
-                            "title": row.title,
-                            "updated_at": row.updated_at,
-                            "created_at": row.created_at,
-                            "last_message": row.last_message,
-                        }
-                    )
-                return conversations
-        except Exception as exc:  # noqa: BLE001
-            logger.error("Error listing chat conversations: %s", exc)
-            return []
-
-    async def update_chat_title(
-        self,
-        conversation_id: str,
-        title: str,
-        user_id: Optional[str],
-        app_id: Optional[str] = None,
-    ) -> bool:
-        """Update the title of a chat conversation."""
-        try:
-            async with self.async_session() as session:
-                # Build the WHERE clause based on user/app context
-                where_clauses = ["conversation_id = :cid"]
-                params = {"cid": conversation_id, "title": title}
-
-                if user_id is not None:
-                    where_clauses.append("user_id = :uid")
-                    params["uid"] = user_id
-                if app_id is not None:
-                    where_clauses.append("app_id = :aid")
-                    params["aid"] = app_id
-
-                where_clause = " AND ".join(where_clauses)
-
-                result = await session.execute(
-                    text(
-                        f"""
-                        UPDATE chat_conversations
-                        SET title = :title, updated_at = CURRENT_TIMESTAMP
-                        WHERE {where_clause}
-                    """
-                    ),
-                    params,
-                )
-                await session.commit()
-                return result.rowcount > 0
-        except Exception as e:
-            logger.error(f"Error updating chat title: {e}")
             return False
 
     def _check_folder_model_access(self, folder_model: FolderModel, auth: AuthContext) -> bool:

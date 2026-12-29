@@ -8,7 +8,7 @@ import { DynamicSiteHeader } from "@/components/dynamic-site-header";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar-components";
 import { MorphikProvider } from "@/contexts/morphik-context";
 import { HeaderProvider } from "@/contexts/header-context";
-import { ChatProvider } from "@/components/chat/chat-context";
+import { SettingsProvider } from "@/components/settings/settings-context";
 import { SidebarContainer } from "@/components/sidebar-container";
 
 const geistSans = localFont({
@@ -39,7 +39,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <div className="min-h-screen bg-sidebar">
             <MorphikProvider>
               <HeaderProvider>
-                <ChatProvider>
+                <SettingsProvider>
                   <SidebarProvider
                     defaultOpen={defaultOpen}
                     style={
@@ -55,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                       <div className="flex flex-1 flex-col p-4 md:p-6">{children}</div>
                     </SidebarInset>
                   </SidebarProvider>
-                </ChatProvider>
+                </SettingsProvider>
               </HeaderProvider>
             </MorphikProvider>
           </div>

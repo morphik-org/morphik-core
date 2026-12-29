@@ -1,5 +1,3 @@
-import type { UIMessage } from "./chat/ChatMessages";
-
 // Define option types used in callbacks
 export interface SearchOptions {
   k?: number;
@@ -22,16 +20,6 @@ export interface SearchOptions {
   query_image?: string;
 }
 
-export interface QueryOptions extends SearchOptions {
-  max_tokens?: number;
-  temperature?: number;
-  folder_name?: string | string[]; // Support single folder or array of folders
-  folder_depth?: number;
-  // external_id removed - should be in filters object as external_id: string[]
-  llm_config?: Record<string, unknown>; // LiteLLM-compatible model configuration
-  inline_citations?: boolean; // Whether to include inline citations with filename and page number
-}
-
 // Common types used across multiple components
 
 // Breadcrumb type for custom navigation
@@ -50,7 +38,7 @@ export interface MorphikUIProps {
   onBackClick?: () => void; // Callback when back button is clicked
   appName?: string; // Name of the app to display in UI
   initialFolder?: string | null; // Initial folder to show
-  initialSection?: "documents" | "search" | "chat" | "connections" | "pdf" | "settings" | "logs"; // Initial section to show
+  initialSection?: "documents" | "search" | "connections" | "pdf" | "settings" | "logs"; // Initial section to show
 
   // Custom breadcrumbs for organization context
   breadcrumbItems?: Breadcrumb[];
@@ -63,9 +51,7 @@ export interface MorphikUIProps {
   onFolderDelete?: (folderName: string) => void;
   onFolderClick?: (folderName: string | null) => void; // Allow null
 
-  // Callbacks for Search and Chat tracking
   onSearchSubmit?: (query: string, options: SearchOptions) => void;
-  onChatSubmit?: (query: string, options: QueryOptions, initialMessages?: UIMessage[]) => void; // Use UIMessage[]
 
   // User profile and auth
   userProfile?: {
@@ -160,13 +146,6 @@ export interface Source {
   content_type?: string;
   metadata?: Record<string, unknown>;
   download_url?: string;
-}
-
-export interface ChatMessage {
-  role: "user" | "assistant";
-  content: string;
-  timestamp?: string;
-  sources?: Source[];
 }
 
 export interface CustomModel {
