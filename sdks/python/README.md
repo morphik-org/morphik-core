@@ -2,7 +2,19 @@
 
 A Python client for Morphik API that enables document ingestion, semantic search, and retrieval augmented generation capabilities.
 
-## 🚨 Upgrading to v1.0
+## Upgrading to v2
+
+The Core API has retired `POST /query`. Replace `client.query()` with retrieval on the same client, folder or user scope. Keep the same filters and pass the matches to your model if you need a generated answer.
+
+```python
+matches = client.retrieve_chunks(query="What is the return policy?", k=4)
+for match in matches:
+    print(match.document_id, match.score)
+```
+
+Use `await client.retrieve_chunks(...)` with the async client. Use `retrieve_docs()` for whole documents. The separate `query_document()` method for analyzing one uploaded file remains available on Python Core.
+
+## Upgrading to v1.0
 
 **Breaking Change:** `list_documents()` now returns a `ListDocsResponse` object instead of a list.
 
