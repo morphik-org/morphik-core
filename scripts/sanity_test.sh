@@ -35,7 +35,6 @@ declare -a DOC_IDS=()
 declare -a BATCH_DOC_IDS=()
 declare -a SCOPE_DOC_IDS=()
 TYPED_DOC_ID=""
-INGEST_QUERY_DOC_ID=""
 PDF_DOC_ID=""
 IMAGE_DOC_ID=""
 IMAGE_COLPALI_DOC_ID=""
@@ -1636,36 +1635,6 @@ print(res[0].get('status','') if res else '')
     else
         log_warn "Skipping requeue test (no batch docs)"
     fi
-
-    # Morphik On-the-Fly document query with optional ingest
-    log_info "Test: /ingest/document/query with schema + ingest"
-    response=$(curl -sf ${AUTH_CURL_OPTS[@]+"${AUTH_CURL_OPTS[@]}"} -X POST "$BASE_URL/ingest/document/query" \
-        -F "file=@$TEST_DIR/test_document.txt" \
-        -F "prompt=Extract title and keywords" \
-        -F "schema={\"title\":\"string\",\"keywords\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}}}" \
-        -F "ingestion_options={\"ingest\": true, \"metadata\": {\"test_run_id\": \""$TEST_RUN_ID"\", \"doc_query\": true}, \"use_colpali\": false}" 2>&1) || {
-        log_error "Document query request failed"
-        return
-    }
-
-    local structured_present
-    structured_present=$(echo "$response" | python3 -c "
-import sys,json
-payload=json.load(sys.stdin)
-print('yes' if payload.get('structured_output') is not None else 'no')
-" 2>/dev/null)
-    INGEST_QUERY_DOC_ID=$(echo "$response" | python3 -c "
-import sys,json
-payload=json.load(sys.stdin)
-doc=payload.get('ingestion_document') or {}
-print(doc.get('external_id',''))
-" 2>/dev/null)
-
-    if [[ "$structured_present" == "yes" ]]; then
-        log_success "Document query returned structured_output (queued doc: ${INGEST_QUERY_DOC_ID:-none})"
-    else
-        log_warn "Document query returned no structured_output"
-    fi
 }
 
 test_typed_metadata_filters() {
@@ -2057,9 +2026,6 @@ print('yes' if has_url else 'no')
     [[ -n "$TYPED_DOC_ID" ]] && doc_list+=("\"$TYPED_DOC_ID\"")
     if [[ ${#BATCH_DOC_IDS[@]} -gt 0 ]]; then
         doc_list+=("\"${BATCH_DOC_IDS[0]}\"")
-    fi
-    if [[ -n "$INGEST_QUERY_DOC_ID" ]]; then
-        doc_list+=("\"$INGEST_QUERY_DOC_ID\"")
     fi
     if [[ ${#doc_list[@]} -eq 0 ]]; then
         log_warn "No documents available for /batch/documents"

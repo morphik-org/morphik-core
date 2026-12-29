@@ -10,4 +10,4 @@ def test_retrieval_surface(client):
     assert not hasattr(client, "query")
     assert callable(client.retrieve_chunks)
     assert callable(client.retrieve_docs)
-    assert callable(client.query_document)
+    assert not hasattr(client, "query_document")

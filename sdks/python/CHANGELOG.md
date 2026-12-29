@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+- `query_document()` on the clients, folders and user scopes, along with `DocumentQueryResponse` and
+  `IngestionOptions`. The server no longer has an `/ingest/document/query` endpoint. Use `ingest_file()`
+  and `retrieve_chunks()`, then call your own model with the results.
+
 ## [2.0.0] - 2026-12-29
 
 ### Removed

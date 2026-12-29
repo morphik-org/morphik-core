@@ -12,7 +12,7 @@ for match in matches:
     print(match.document_id, match.score)
 ```
 
-Use `await client.retrieve_chunks(...)` with the async client. Use `retrieve_docs()` for whole documents. The separate `query_document()` method for analyzing one uploaded file remains available on Python Core.
+Use `await client.retrieve_chunks(...)` with the async client. Use `retrieve_docs()` for whole documents.
 
 ## Upgrading to v1.0
 
@@ -68,14 +68,6 @@ doc = db.ingest_file(
     file="path/to/document.pdf",
     metadata={"category": "reports"}
 )
-
-# Run a Morphik On-the-Fly document query
-doc_query = db.query_document(
-    file="path/to/document.pdf",
-    prompt="Extract the parties and effective date.",
-    ingestion_options={"ingest": True, "metadata": {"source": "contracts"}}
-)
-print(doc_query.structured_output)
 
 # Retrieve relevant chunks
 chunks = db.retrieve_chunks(
@@ -133,13 +125,6 @@ async def main():
             metadata={"title": "Example Document"}
         )
 
-        doc_query = await db.query_document(
-            file="path/to/document.pdf",
-            prompt="Extract the parties and effective date.",
-            ingestion_options={"ingest": True, "metadata": {"source": "contracts"}}
-        )
-        print(doc_query.structured_output)
-
 # Run the async function
 asyncio.run(main())
 ```
@@ -149,7 +134,6 @@ asyncio.run(main())
 - Document ingestion (text, files, directories)
 - Semantic search and retrieval
 - Retrieval-augmented generation (RAG)
-- Morphik On-the-Fly document querying with optional ingestion follow-up
 - Multi-user and multi-folder scoping
 - Metadata filtering
 - Document management

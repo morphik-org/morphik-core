@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Any, Dict, List, Optional, Set
+from typing import Dict, List, Optional, Set
 
 import arq
 from arq.jobs import Job, JobStatus
@@ -12,8 +12,6 @@ from core.models.auth import AuthContext
 from core.models.documents import Document
 from core.models.request import (
     BatchIngestResponse,
-    DocumentQueryResponse,
-    IngestionOptions,
     IngestTextRequest,
     RequeueIngestionRequest,
 )
@@ -26,10 +24,6 @@ from core.routes.utils import (
     warn_if_legacy_rules,
 )
 from core.services.ingestion_service import IngestionService
-from core.services.morphik_on_the_fly_structured_output import (
-    MorphikOnTheFlyContentError,
-    generate_morphik_on_the_fly_content,
-)
 from core.services.telemetry import TelemetryService
 from core.services_init import ingestion_service
 from core.utils.typed_metadata import TypedMetadataError
@@ -41,8 +35,6 @@ from core.utils.typed_metadata import TypedMetadataError
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 logger = logging.getLogger(__name__)
 telemetry = TelemetryService()
-
-MORPHIK_ON_THE_FLY_MAX_DOCUMENT_BYTES = 20 * 1024 * 1024  # 20 MB limit for inline uploads to Morphik On-the-Fly
 
 
 # ---------------------------------------------------------------------------
@@ -504,135 +496,3 @@ async def requeue_ingest_jobs(
         await _process_document(doc, colpali_overrides.get(ext_id))
 
     return RequeueIngestionResponse(results=results)
-
-
-# ---------------------------------------------------------------------------
-# /ingest/document/ephemeral
-# ---------------------------------------------------------------------------
-
-
-@router.post("/document/query", response_model=DocumentQueryResponse)
-@telemetry.track(operation_type="document_query", metadata_resolver=telemetry.ingest_file_metadata)
-async def query_document(
-    file: UploadFile = File(...),
-    prompt: str = Form(...),
-    response_schema: Optional[str] = Form(None, alias="schema"),
-    ingestion_options: str = Form("{}"),
-    auth: AuthContext = Depends(verify_token),
-    redis: arq.ArqRedis = Depends(get_redis_pool),
-) -> DocumentQueryResponse:
-    """
-    Execute a one-off analysis for a document using Morphik On-the-Fly, optionally enforcing structured output and
-    scheduling a follow-up ingestion.
-
-    `ingestion_options` is a JSON string controlling post-analysis ingestion behaviour via keys such as `ingest`,
-    `metadata`, `use_colpali`, `folder_name`, and `end_user_id`. Additional keys are ignored. A
-    :class:`DocumentQueryResponse` describing the inline analysis and any queued ingestion is returned.
-    """
-    ingestion_options_dict = parse_json_dict(ingestion_options, "ingestion_options", default={})
-
-    metadata_dict = ingestion_options_dict.get("metadata", {})
-    if metadata_dict is None:
-        metadata_dict = {}
-    if not isinstance(metadata_dict, dict):
-        raise HTTPException(status_code=400, detail="ingestion_options.metadata must be a JSON object when provided")
-
-    ingest_after_bool = parse_bool(ingestion_options_dict.get("ingest"))
-    use_colpali_bool = parse_bool(ingestion_options_dict.get("use_colpali"))
-
-    folder_override = ingestion_options_dict.get("folder_name")
-    if folder_override in ("", None):
-        folder_override = None
-    elif not isinstance(folder_override, str):
-        raise HTTPException(status_code=400, detail="folder_name must be a string path")
-
-    end_user_override = ingestion_options_dict.get("end_user_id")
-    if end_user_override in ("", None):
-        end_user_override = None
-    elif not isinstance(end_user_override, str):
-        raise HTTPException(status_code=400, detail="end_user_id must be a string")
-
-    try:
-        normalized_ingestion_options = IngestionOptions(
-            ingest=ingest_after_bool,
-            use_colpali=use_colpali_bool,
-            folder_name=folder_override,
-            end_user_id=end_user_override,
-            metadata=metadata_dict,
-        )
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=400, detail=f"Invalid ingestion_options: {exc}") from exc
-
-    file_bytes = await file.read()
-    if not file_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty")
-
-    if len(file_bytes) > MORPHIK_ON_THE_FLY_MAX_DOCUMENT_BYTES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Uploaded file exceeds limit of {MORPHIK_ON_THE_FLY_MAX_DOCUMENT_BYTES // (1024 * 1024)} MB",
-        )
-
-    schema_obj: Optional[Dict[str, Any]] = None
-    if response_schema:
-        schema_obj = parse_json_dict(response_schema, "schema")
-
-    try:
-        morphik_on_the_fly_result = await generate_morphik_on_the_fly_content(
-            prompt=prompt,
-            schema=schema_obj,
-            document_bytes=file_bytes,
-            mime_type=file.content_type,
-        )
-    except MorphikOnTheFlyContentError as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-    structured_output = morphik_on_the_fly_result.structured_output
-    input_metadata = dict(metadata_dict)
-    if structured_output is None:
-        combined_metadata = input_metadata
-        extracted_metadata = None
-    elif isinstance(structured_output, dict):
-        extracted_metadata = structured_output
-        combined_metadata = {**input_metadata, **structured_output}
-    else:
-        extracted_metadata = None
-        combined_metadata = {**input_metadata, "morphik_on_the_fly_structured_output": structured_output}
-
-    ingestion_document: Optional[Document] = None
-    if ingest_after_bool:
-        filename = file.filename or "uploaded_document"
-
-        try:
-            ingestion_document = await ingestion_service.ingest_file_content(
-                file_content_bytes=file_bytes,
-                filename=filename,
-                content_type=file.content_type,
-                metadata=combined_metadata,
-                metadata_types=None,
-                auth=auth,
-                redis=redis,
-                folder_name=folder_override,
-                end_user_id=end_user_override,
-                use_colpali=use_colpali_bool,
-            )
-        except PermissionError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except TypedMetadataError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except HTTPException:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Failed to queue ingestion after metadata extraction for %s", filename)
-            raise HTTPException(status_code=500, detail=f"Failed to queue ingestion: {exc}") from exc
-
-    return DocumentQueryResponse(
-        structured_output=structured_output,
-        extracted_metadata=extracted_metadata,
-        text_output=morphik_on_the_fly_result.text_output,
-        ingestion_enqueued=ingest_after_bool and ingestion_document is not None,
-        ingestion_document=ingestion_document,
-        input_metadata=input_metadata,
-        combined_metadata=combined_metadata,
-        ingestion_options=normalized_ingestion_options,
-    )
