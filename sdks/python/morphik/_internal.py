@@ -5,7 +5,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
-from typing import Any, BinaryIO, Dict, List, Optional, Tuple, Type, Union
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple, Union
 from urllib.parse import urlparse
 
 import jwt
@@ -13,7 +13,7 @@ from PIL import Image
 from PIL.Image import Image as PILImage
 from pydantic import BaseModel, Field
 
-from .models import ChunkResult, ChunkSource, Document, DocumentQueryResponse, DocumentResult, IngestTextRequest
+from .models import ChunkResult, ChunkSource, Document, DocumentResult, IngestTextRequest
 
 
 class FinalChunkResult(BaseModel):
@@ -231,36 +231,6 @@ class _MorphikClientLogic:
         data["metadata_types"] = json.dumps(metadata_types_payload if metadata_types_payload is not None else {})
 
         return data
-
-    def _prepare_document_query_form_data(
-        self,
-        prompt: str,
-        schema: Optional[Union[Dict[str, Any], BaseModel, Type[BaseModel], str]],
-        ingestion_options: Optional[Dict[str, Any]],
-        folder_name: Optional[Union[str, List[str]]],
-        end_user_id: Optional[str],
-    ) -> Dict[str, Any]:
-        """Prepare form data for the document query endpoint."""
-        form_data: Dict[str, Any] = {"prompt": prompt}
-
-        if schema is not None:
-            if isinstance(schema, str):
-                form_data["schema"] = schema
-            elif isinstance(schema, type) and issubclass(schema, BaseModel):
-                form_data["schema"] = json.dumps(schema.model_json_schema())
-            elif isinstance(schema, BaseModel):
-                form_data["schema"] = json.dumps(schema.model_dump(exclude_none=True))
-            else:
-                form_data["schema"] = json.dumps(schema)
-
-        options: Dict[str, Any] = dict(ingestion_options or {})
-        if folder_name is not None and "folder_name" not in options:
-            options["folder_name"] = folder_name
-        if end_user_id is not None and "end_user_id" not in options:
-            options["end_user_id"] = end_user_id
-
-        form_data["ingestion_options"] = json.dumps(options)
-        return form_data
 
     def _prepare_retrieve_chunks_request(
         self,
@@ -583,11 +553,3 @@ class _MorphikClientLogic:
             )
 
         return final_chunks
-
-    def _parse_document_query_response(self, response_json: Dict[str, Any]) -> DocumentQueryResponse:
-        """Parse document query response."""
-        payload = dict(response_json)
-        ingestion_document = payload.get("ingestion_document")
-        if isinstance(ingestion_document, dict):
-            payload["ingestion_document"] = Document(**ingestion_document)
-        return DocumentQueryResponse(**payload)

@@ -4,11 +4,10 @@ import logging
 import warnings
 from io import BytesIO
 from pathlib import Path
-from typing import Any, BinaryIO, Callable, Dict, List, Literal, Optional, Type, Union
+from typing import Any, BinaryIO, Callable, Dict, List, Literal, Optional, Union
 from urllib.parse import quote
 
 import httpx
-from pydantic import BaseModel
 
 from ._internal import FinalChunkResult, _MorphikClientLogic
 from ._scoped_ops import _ScopedOperationsMixin
@@ -34,7 +33,6 @@ from .models import (
     DetailedHealthCheckResponse,
     Document,
     DocumentPagesResponse,
-    DocumentQueryResponse,
     DocumentResult,
     FolderDetailsResponse,
     FolderInfo,
@@ -134,34 +132,6 @@ class _AsyncScopedClientOps:
             return []
 
         return await self.ingest_files(files=files, metadata=metadata, use_colpali=use_colpali, parallel=parallel)
-
-    async def query_document(
-        self,
-        file: Union[str, bytes, BinaryIO, Path],
-        prompt: str,
-        schema: Optional[Union[Dict[str, Any], Type[BaseModel], BaseModel, str]] = None,
-        ingestion_options: Optional[Dict[str, Any]] = None,
-        filename: Optional[str] = None,
-    ) -> DocumentQueryResponse:
-        """Run a one-off document query scoped to this scope (async)."""
-        options = dict(ingestion_options or {})
-        folder_name = self._scope_folder_name()
-        end_user_id = self._scope_end_user_id()
-
-        if folder_name and "folder_name" not in options:
-            options["folder_name"] = folder_name
-        if end_user_id and "end_user_id" not in options:
-            options["end_user_id"] = end_user_id
-
-        return await self._client.query_document(
-            file=file,
-            prompt=prompt,
-            schema=schema,
-            ingestion_options=options,
-            filename=filename,
-            folder_name=folder_name,
-            end_user_id=end_user_id,
-        )
 
     async def retrieve_chunks(
         self,
@@ -909,59 +879,6 @@ class AsyncMorphik(_ScopedOperationsMixin):
             folder_name=None,
             end_user_id=None,
         )
-
-    async def query_document(
-        self,
-        file: Union[str, bytes, BinaryIO, Path],
-        prompt: str,
-        schema: Optional[Union[Dict[str, Any], Type[BaseModel], BaseModel, str]] = None,
-        ingestion_options: Optional[Dict[str, Any]] = None,
-        filename: Optional[str] = None,
-        folder_name: Optional[Union[str, List[str]]] = None,
-        end_user_id: Optional[str] = None,
-    ) -> DocumentQueryResponse:
-        """
-        Run a one-off document query using Morphik On-the-Fly.
-
-        Args:
-            file: File-like input analysed inline.
-            prompt: Natural-language instruction to execute against the document.
-            schema: Optional schema definition (dict, Pydantic model, or JSON string) for structured output.
-            ingestion_options: Optional dict controlling ingestion follow-up behaviour. Supported keys: `ingest`,
-                `metadata`, `use_colpali`, `folder_name`, `end_user_id`. Unknown keys are ignored server-side.
-            filename: Override filename when providing bytes or file-like objects.
-            folder_name: Optional folder scope (auto-set when using AsyncFolder helpers).
-            end_user_id: Optional end-user scope (auto-set when using AsyncUserScope helpers).
-
-        Returns:
-            DocumentQueryResponse: Structured response containing outputs and ingestion status. When `ingest=True`, the
-            server queues ingestion after merging any provided metadata with schema-derived fields.
-        """
-        file_obj, resolved_filename = self._logic._prepare_file_for_upload(file, filename)
-
-        try:
-            files = {"file": (resolved_filename, file_obj)}
-            form_data = self._logic._prepare_document_query_form_data(
-                prompt=prompt,
-                schema=schema,
-                ingestion_options=ingestion_options,
-                folder_name=folder_name,
-                end_user_id=end_user_id,
-            )
-
-            response = await self._request(
-                "POST",
-                "ingest/document/query",
-                data=form_data,
-                files=files,
-            )
-            result = self._logic._parse_document_query_response(response)
-            if result.ingestion_document is not None:
-                result.ingestion_document._client = self
-            return result
-        finally:
-            if isinstance(file, (str, Path)):
-                file_obj.close()
 
     async def ingest_files(
         self,

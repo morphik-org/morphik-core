@@ -338,66 +338,6 @@ class Summary(BaseModel):
     updated_at: Optional[str] = Field(None, description="Timestamp when the summary was last updated")
 
 
-class IngestionOptions(BaseModel):
-    """Normalized options controlling post-analysis ingestion."""
-
-    ingest: bool = Field(default=False, description="Whether to enqueue ingestion after metadata extraction.")
-    use_colpali: bool = Field(
-        default=False,
-        description="Whether to use Morphik's ColPali-style embeddings during ingestion (recommended for quality).",
-    )
-    folder_name: Optional[str] = Field(
-        default=None,
-        description="Optional target folder path for the ingested document. Only a single folder is supported.",
-    )
-    end_user_id: Optional[str] = Field(default=None, description="Optional end-user scope for the operation.")
-    metadata: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Metadata to merge into the ingested document when ingestion is triggered.",
-    )
-
-    model_config = ConfigDict(extra="forbid")
-
-
-class DocumentQueryResponse(BaseModel):
-    """Response model for Morphik On-the-Fly document queries with optional ingestion follow-up."""
-
-    structured_output: Optional[Any] = Field(
-        default=None,
-        description="Structured output returned by Morphik On-the-Fly when a schema is provided.",
-    )
-    extracted_metadata: Optional[Dict[str, Any]] = Field(
-        default=None,
-        description="Structured output coerced to metadata when possible.",
-    )
-    text_output: Optional[str] = Field(
-        default=None,
-        description="Unstructured text output when no schema is enforced.",
-    )
-    ingestion_enqueued: bool = Field(
-        default=False,
-        description="True when the document was queued for ingestion after extraction.",
-    )
-    ingestion_document: Optional[Document] = Field(
-        default=None,
-        description="Queued document stub when ingestion_enqueued is true.",
-    )
-    input_metadata: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Original metadata supplied alongside the request.",
-    )
-    combined_metadata: Dict[str, Any] = Field(
-        default_factory=dict,
-        description="Metadata that would be used if ingestion is performed (original metadata merged with extracted fields when available).",
-    )
-    ingestion_options: IngestionOptions = Field(
-        default_factory=IngestionOptions,
-        description="Normalized ingestion options applied to this request.",
-    )
-
-    model_config = ConfigDict(extra="ignore")
-
-
 class ChunkResult(BaseModel):
     """Query result at chunk level"""
 
