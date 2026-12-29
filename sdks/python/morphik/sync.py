@@ -2166,31 +2166,6 @@ class Morphik(_ScopedOperationsMixin):
                 cleanup()
 
     # ------------------------------------------------------------------
-    # Chat API ----------------------------------------------------------
-    # ------------------------------------------------------------------
-    def get_chat_history(self, chat_id: str) -> List[Dict[str, Any]]:
-        """Return the full message history for the given *chat_id*.
-
-        Parameters
-        ----------
-        chat_id:
-            Identifier of the chat conversation returned by previous
-            calls that used ``chat_id``.
-        """
-        return self._request("GET", f"chat/{chat_id}")
-
-    def list_chat_conversations(self, limit: int = 100) -> List[Dict[str, Any]]:
-        """List recent chat conversations available to the current user.
-
-        Parameters
-        ----------
-        limit:
-            Maximum number of conversations to return (1-500).
-        """
-        limit_capped = max(1, min(limit, 500))
-        return self._request("GET", "chats", params={"limit": limit_capped})
-
-    # ------------------------------------------------------------------
     # Document download helpers ----------------------------------------
     # ------------------------------------------------------------------
     def get_document_download_url(self, document_id: str, expires_in: int = 3600) -> Dict[str, Any]:
