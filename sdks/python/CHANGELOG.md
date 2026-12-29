@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Removed
+- Removed the legacy chat history and conversation listing methods from the sync and async clients.
 - `query_document()` on the clients, folders and user scopes, along with `DocumentQueryResponse` and
   `IngestionOptions`. The server no longer has an `/ingest/document/query` endpoint. Use `ingest_file()`
   and `retrieve_chunks()`, then call your own model with the results.

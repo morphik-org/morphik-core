@@ -2145,18 +2145,6 @@ class AsyncMorphik(_ScopedOperationsMixin):
                 cleanup()
 
     # ------------------------------------------------------------------
-    # Chat API ----------------------------------------------------------
-    # ------------------------------------------------------------------
-    async def get_chat_history(self, chat_id: str) -> List[Dict[str, Any]]:
-        """Return the full message history for *chat_id*."""
-        return await self._request("GET", f"chat/{chat_id}")
-
-    async def list_chat_conversations(self, limit: int = 100) -> List[Dict[str, Any]]:
-        """List recent chat conversations for the current user (async)."""
-        limit_capped = max(1, min(limit, 500))
-        return await self._request("GET", "chats", params={"limit": limit_capped})
-
-    # ------------------------------------------------------------------
     # Document download helpers ----------------------------------------
     # ------------------------------------------------------------------
     async def get_document_download_url(self, document_id: str, expires_in: int = 3600) -> Dict[str, Any]:

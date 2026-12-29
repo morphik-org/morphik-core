@@ -11,3 +11,5 @@ def test_retrieval_surface(client):
     assert callable(client.retrieve_chunks)
     assert callable(client.retrieve_docs)
     assert not hasattr(client, "query_document")
+    assert not hasattr(client, "get_chat_history")
+    assert not hasattr(client, "list_chat_conversations")
