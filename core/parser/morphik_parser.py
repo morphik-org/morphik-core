@@ -207,10 +207,23 @@ class ContextualChunker(BaseChunker):
         }
 
         # Add document context and chunk to user message
+        doc_context = f"{self.DOCUMENT_CONTEXT_PROMPT.format(doc_content=doc)}\n\n"
+        chunk_context = self.CHUNK_CONTEXT_PROMPT.format(chunk_content=chunk)
         user_message = {
             "role": "user",
-            "content": f"{self.DOCUMENT_CONTEXT_PROMPT.format(doc_content=doc)}\n\n{self.CHUNK_CONTEXT_PROMPT.format(chunk_content=chunk)}",
+            "content": f"{doc_context}{chunk_context}",
         }
+
+        # The document is the same for every chunk. Anthropic only caches it behind an explicit breakpoint.
+        try:
+            provider = litellm.get_llm_provider(model_name, self.model_config.get("custom_llm_provider"))[1]
+        except Exception:
+            provider = None
+        if provider == "anthropic":
+            user_message["content"] = [
+                {"type": "text", "text": doc_context, "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": chunk_context},
+            ]
 
         # Prepare parameters for litellm
         model_params = {
