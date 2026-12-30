@@ -301,21 +301,19 @@ The stock production configuration is not a no-egress configuration.
 | S3 or Morphik multivector storage | Local PostgreSQL and filesystem by default | Source objects go to S3; vectors and chunk content can go to Turbopuffer when those providers are selected. |
 | Morphik telemetry | Enabled by default unless `TELEMETRY=false` | Compressed operation events go to `https://logs.morphik.ai`. Query and folder strings are redacted, but events include installation, user/app IDs, operation fields, document IDs or filenames for some operations, timings, and error strings. |
 | Historical log lookup | `GET /logs?hours=<value greater than 4>` while telemetry is enabled | The app ID, start time, limit, operation type, and status filter go to `https://logs.morphik.ai`. With `TELEMETRY=false`, this branch returns an empty list without contacting the proxy. |
-| Sentry | Only when `SENTRY_DSN` is set | Errors, traces, profiles, request context, and default PII go to the configured Sentry project. |
 | LiteLLM model-price map | Disabled by default in this branch's production Compose environment | Without `LITELLM_LOCAL_MODEL_COST_MAP=True`, process import downloads a JSON map from GitHub. This request contains no customer document data. |
 | Model and image downloads | First install or uncached local model start | Container images and model weights come from GHCR, Docker Hub, Hugging Face, Ollama, or the configured registry. Customer documents are not part of these downloads. |
 | Public-IP lookup | Only when the local URI generation path requests automatic host discovery | The server calls `checkip.amazonaws.com`; no document body is sent. |
 
 For a no-egress iQor deployment:
 
-- Set `TELEMETRY=false`, leave `SENTRY_DSN` empty, and keep
-  `LITELLM_LOCAL_MODEL_COST_MAP=True` in `.env`.
+- Set `TELEMETRY=false` and `LITELLM_LOCAL_MODEL_COST_MAP=True` in `.env`.
 - Point the completion and embedding model entries at customer-hosted Ollama or another internal OpenAI-compatible
   service. Do not leave `openai_embedding` or `openai_gpt4-1-mini` selected.
 - Keep `colpali_mode="local"` or `"off"` and `parser_mode="local"`.
 - Keep storage `local`, vector store `pgvector`, and multivector store `postgres` unless iQor approves the alternative
   destination.
-- Do not set OpenAI, Anthropic, Gemini, AssemblyAI, Turbopuffer, AWS, or Sentry credentials unless that provider is
+- Do not set OpenAI, Anthropic, Gemini, AssemblyAI, Turbopuffer, or AWS credentials unless that provider is
   inside the approved boundary.
 - Mirror container images and model weights into iQor-approved registries if the runtime network has no internet
   access.
