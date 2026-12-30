@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-29
+
 ### Removed
 - Removed the legacy chat history and conversation listing methods from the sync and async clients.
 - `query_document()` on the clients, folders and user scopes, along with `DocumentQueryResponse` and
