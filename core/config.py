@@ -49,7 +49,6 @@ class Settings(BaseSettings):
     HOST: str
     PORT: int
     RELOAD: bool
-    SENTRY_DSN: Optional[str] = None
     PROJECT_NAME: Optional[str] = None
     # Morphik Embedding API server configuration
     MORPHIK_EMBEDDING_API_KEY: Optional[str] = None
@@ -195,7 +194,6 @@ def get_settings() -> Settings:
             "HOST": config["api"]["host"],
             "PORT": int(config["api"]["port"]),
             "RELOAD": bool(config["api"]["reload"]),
-            "SENTRY_DSN": os.getenv("SENTRY_DSN", None),
         }
     )
 

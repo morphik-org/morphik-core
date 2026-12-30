@@ -52,7 +52,6 @@ dependencies = [
     "weasyprint>=61.2",
     # --- profiling & analysis ---
     "yappi>=1.6.0",
-    "sentry-sdk[fastapi]>=2.33.0",
     "turbopuffer[aiohttp]>=1.10.0",
     "colpali-engine>=0.3.18",
     "morphik-rust",
