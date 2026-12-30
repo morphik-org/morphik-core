@@ -1,7 +1,10 @@
 import logging
+import re
 import xml.etree.ElementTree as ET
 from collections import Counter
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
+
+import regex
 
 from core.utils.fast_ops import count_tokens_whitespace
 
@@ -21,6 +24,9 @@ except ImportError:
 
 
 logger = logging.getLogger(__name__)
+
+# tiktoken takes minutes on one very long run without a break, so such a run is counted in parts.
+LONG_RUN = re.compile(r"(\S{100}|\s{100})")
 
 
 class XMLChunker:
@@ -57,7 +63,7 @@ class XMLChunker:
 
     def _tiktoken_count_tokens(self, text: str) -> int:
         """Count tokens using tiktoken."""
-        return len(self.tokenizer.encode(text))
+        return sum(len(self.tokenizer.encode(part, disallowed_special=())) for part in LONG_RUN.split(text))
 
     def _whitespace_count_tokens(self, text: str) -> int:
         """Fallback token counter using whitespace splitting.
@@ -164,6 +170,31 @@ class XMLChunker:
 
         return full_text
 
+    def _full_text(self, elem: ET.Element, unit_tag: str) -> str:
+        """Extract all text inside an element, at any depth and in document order.
+
+        Nested unit elements are skipped because they get their own chunks.
+        """
+        text_parts = [elem.text or ""]
+        for child in elem:
+            if child.tag != unit_tag:
+                text_parts.append(self._full_text(child, unit_tag))
+            text_parts.append(child.tail or "")
+
+        return " ".join(part.strip() for part in text_parts if part.strip())
+
+    def _text_blocks(self, elem: ET.Element, unit_tag: str) -> Iterator[str]:
+        """Yield the text of an element in document order, descending into children that exceed the token limit."""
+        yield from self._split_text_by_sentences(elem.text or "")
+        for child in elem:
+            if child.tag != unit_tag:
+                child_text = self._full_text(child, unit_tag)
+                if self._count_tokens(child_text) <= self.max_tokens:
+                    yield child_text
+                else:
+                    yield from self._text_blocks(child, unit_tag)
+            yield from self._split_text_by_sentences(child.tail or "")
+
     def _chunkify(self, root: ET.Element, unit_tag: str) -> List[Dict[str, Any]]:
         """Break XML into chunks based on unit tag."""
         chunks = []
@@ -177,7 +208,7 @@ class XMLChunker:
 
         for i, elem in enumerate(unit_elements):
             # Extract text content
-            text_content = self._elem_text(elem, max_length=10000)  # Larger limit for chunking
+            text_content = self._full_text(elem, unit_tag)
 
             if not text_content.strip():
                 continue
@@ -212,25 +243,17 @@ class XMLChunker:
         # Try to split by child elements
         if len(elem) > 0:
             current_chunk_text = ""
-            chunk_parts = []
 
-            # Add element's direct text if any
-            if elem.text and elem.text.strip():
-                current_chunk_text = elem.text.strip()
-
-            for child in elem:
-                child_text = self._elem_text(child, max_length=10000)
-
-                # Check if adding this child would exceed token limit
-                test_text = current_chunk_text + "\n" + child_text if current_chunk_text else child_text
+            for block_text in self._text_blocks(elem, unit_tag):
+                # Check if adding this block would exceed token limit
+                test_text = current_chunk_text + "\n" + block_text if current_chunk_text else block_text
 
                 if self._count_tokens(test_text) <= self.max_tokens:
                     # Add to current chunk
                     if current_chunk_text:
-                        current_chunk_text += "\n" + child_text
+                        current_chunk_text += "\n" + block_text
                     else:
-                        current_chunk_text = child_text
-                    chunk_parts.append(child)
+                        current_chunk_text = block_text
                 else:
                     # Current chunk is full, save it and start new one
                     if current_chunk_text.strip():
@@ -245,9 +268,8 @@ class XMLChunker:
                         }
                         chunks.append(chunk_data)
 
-                    # Start new chunk with current child
-                    current_chunk_text = child_text
-                    chunk_parts = [child]
+                    # Start new chunk with current block
+                    current_chunk_text = block_text
 
             # Add final chunk if any content remains
             if current_chunk_text.strip():
@@ -263,7 +285,7 @@ class XMLChunker:
                 chunks.append(chunk_data)
         else:
             # No child elements, split text by sentences/paragraphs
-            full_text = self._elem_text(elem, max_length=50000)
+            full_text = self._full_text(elem, unit_tag)
             text_chunks = self._split_text_by_sentences(full_text)
 
             for j, text_chunk in enumerate(text_chunks):
@@ -284,7 +306,7 @@ class XMLChunker:
     def _split_text_by_sentences(self, text: str) -> List[str]:
         """Split text into chunks that respect sentence boundaries."""
         # Simple sentence splitting
-        sentences = text.replace(". ", ".|").replace("! ", "!|").replace("? ", "?|").split("|")
+        sentences = re.split(r"(?<=[.!?]) ", text)
 
         chunks = []
         current_chunk = ""
@@ -301,12 +323,40 @@ class XMLChunker:
             else:
                 if current_chunk:
                     chunks.append(current_chunk)
-                current_chunk = sentence
+                *full_chunks, current_chunk = self._split_long_sentence(sentence)
+                chunks.extend(full_chunks)
 
         if current_chunk:
             chunks.append(current_chunk)
 
         return chunks
+
+    def _split_long_sentence(self, text: str) -> Iterator[str]:
+        """Yield text in pieces of at most max_tokens; a sentence that fits stays whole."""
+        if self._count_tokens(text) <= self.max_tokens:
+            yield text
+            return
+
+        size = max(self.max_tokens, 1)
+        while text:
+            # Try a part of the text that is just too long, then shorten it until it fits.
+            while size < len(text) and self._count_tokens(text[:size]) <= self.max_tokens:
+                size *= 2
+            piece = text[:size]
+            while len(piece) > 1 and (tokens := self._count_tokens(piece)) > self.max_tokens:
+                piece = self._cut(piece, max(len(piece) * self.max_tokens // tokens, 1))
+            yield piece
+            text = text[len(piece) :].lstrip()
+            size = 2 * len(piece)
+
+    @staticmethod
+    def _cut(text: str, limit: int) -> str:
+        """Shorten text to about limit characters: at a space, or inside the first word if it is all that is left."""
+        words = re.match(r".*\S(?=\s)", text[: limit + 1], re.DOTALL) or re.match(r"\S+(?=\s)", text)
+        if words:
+            return words.group()
+        # \X is one visible character: an emoji or a letter with its marks stays whole.
+        return "".join(regex.findall(r"\X", text[: limit + 1])[:-1]) or text[:limit]
 
     def _raw_text_chunks(self) -> List[Dict[str, Any]]:
         """Treat the whole document as plain text."""
